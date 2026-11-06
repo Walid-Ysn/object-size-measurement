@@ -189,6 +189,7 @@ if __name__ == "__main__":
         pixels_canny = cv2.countNonZero(edges)
         pixels_clean = cv2.countNonZero(cleaned)
 
+
         print("Grayscale : OK")
         print("Gaussian Blur : OK")
         print("Canny : OK")
