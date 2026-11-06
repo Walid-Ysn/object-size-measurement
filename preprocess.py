@@ -1,50 +1,74 @@
 
 import cv2
+import numpy as np
 from pathlib import Path
 
-# Dossier principal du projet
+# Dossier principal
 BASE_DIR = Path(__file__).resolve().parent
 
-# Dossier des images originales
+# Images originales
 DOSSIER_IMAGES = BASE_DIR / "images_test"
 
 # Dossiers des résultats
 DOSSIER_GRAY = BASE_DIR / "results" / "grayscale"
 DOSSIER_BLUR = BASE_DIR / "results" / "blur"
 DOSSIER_CANNY = BASE_DIR / "results" / "canny"
+DOSSIER_CLEAN = BASE_DIR / "results" / "clean_edges"
 
-# Créer les dossiers automatiquement
-for dossier in [DOSSIER_GRAY, DOSSIER_BLUR, DOSSIER_CANNY]:
+for dossier in [
+    DOSSIER_GRAY,
+    DOSSIER_BLUR,
+    DOSSIER_CANNY,
+    DOSSIER_CLEAN
+]:
     dossier.mkdir(parents=True, exist_ok=True)
 
 
-# TÂCHE 2 : Conversion en niveaux de gris
+# TACHE 2 : Niveaux de gris
 def convert_to_grayscale(image):
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    return gray
+    return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
 
-# TÂCHE 3 : Réduction du bruit
+# TACHE 3 : Gaussian Blur
 def apply_gaussian_blur(gray):
-    blur = cv2.GaussianBlur(gray, (5, 5), 0)
-    return blur
+    return cv2.GaussianBlur(gray, (5, 5), 0)
 
 
-# TÂCHE 4 : Détection des bords avec Canny
+# TACHE 4 : Detection Canny
 def detect_edges(blur):
-    edges = cv2.Canny(blur, 100, 200)
-    return edges
+    return cv2.Canny(blur, 100, 200)
 
 
-# Pipeline de prétraitement
+# TACHE 5 : Fermeture morphologique
+def close_edges(edges):
+
+    # Noyau de taille 3x3
+    kernel = cv2.getStructuringElement(
+        cv2.MORPH_RECT, (3, 3)
+    )
+
+    # Dilatation suivie d'une erosion
+    cleaned = cv2.morphologyEx(
+        edges,
+        cv2.MORPH_CLOSE,
+        kernel,
+        iterations=1
+    )
+
+    return cleaned
+
+
+# Fonction finale de pretraitement
 def preprocess(image):
     gray = convert_to_grayscale(image)
     blur = apply_gaussian_blur(gray)
     edges = detect_edges(blur)
-    return edges
+    cleaned = close_edges(edges)
+
+    return cleaned
 
 
-# Liste des images à traiter
+# Liste des images
 images = [
     "objet_simple.jpg",
     "objets_multiples.jpg",
@@ -61,41 +85,55 @@ if __name__ == "__main__":
 
         chemin = DOSSIER_IMAGES / nom_image
 
-        # 1. Charger l'image
         image = cv2.imread(str(chemin))
 
         if image is None:
-            print(f"Erreur de chargement : {nom_image}")
+            print(f"Erreur : {nom_image}")
             continue
 
-        # 2. Conversion en gris
+        # Etape 1 : Niveaux de gris
         gray = convert_to_grayscale(image)
 
-        # 3. Gaussian Blur
+        # Etape 2 : Gaussian Blur
         blur = apply_gaussian_blur(gray)
 
-        # 4. Détection Canny
+        # Etape 3 : Canny
         edges = detect_edges(blur)
 
-        # 5. Noms des résultats
+        # Etape 4 : Fermeture morphologique
+        cleaned = close_edges(edges)
+
+        # Nom de l'image
         nom = Path(nom_image).stem
 
-        chemin_gray = DOSSIER_GRAY / f"{nom}_gray.jpg"
-        chemin_blur = DOSSIER_BLUR / f"{nom}_blur.jpg"
-        chemin_canny = DOSSIER_CANNY / f"{nom}_canny.png"
+        # Sauvegarde des resultats
+        resultats = [
+            (DOSSIER_GRAY / f"{nom}_gray.jpg", gray),
+            (DOSSIER_BLUR / f"{nom}_blur.jpg", blur),
+            (DOSSIER_CANNY / f"{nom}_canny.png", edges),
+            (DOSSIER_CLEAN / f"{nom}_clean.png", cleaned)
+        ]
 
-        # 6. Sauvegarder les images
-        ok_gray = cv2.imwrite(str(chemin_gray), gray)
-        ok_blur = cv2.imwrite(str(chemin_blur), blur)
-        ok_canny = cv2.imwrite(str(chemin_canny), edges)
+        sauvegardes_ok = all(
+            cv2.imwrite(str(fichier), resultat)
+            for fichier, resultat in resultats
+        )
 
-        if ok_gray and ok_blur and ok_canny:
-            print(f"Image traitée avec succès : {nom_image}")
-            print(f"Canny : {chemin_canny.name}")
-            print(f"Dimensions : {edges.shape}")
-            print("---------------------------")
+        if sauvegardes_ok:
+            print(f"Image traitee : {nom_image}")
+            print(f"Fermeture reussie : {nom}_clean.png")
+
+            # Comparer Canny et fermeture
+            difference = cv2.absdiff(edges, cleaned)
+            pixels_changes = np.count_nonzero(difference)
+
+            print(f"Pixels modifies : {pixels_changes}")
+            print("--------------------------")
+
             compteur += 1
         else:
             print(f"Erreur de sauvegarde : {nom_image}")
 
-    print(f"\nRésultat : {compteur}/{len(images)} images traitées.")
+    print(
+        f"\nResultat : {compteur}/{len(images)} images traitees."
+    )
