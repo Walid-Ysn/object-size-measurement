@@ -175,3 +175,156 @@ git commit -m "M1: documentation et validation du pretraitement"
 git push origin M1
 ```
 
+# Module M2 — Détection des objets
+
+**Projet : Object Size Measurement — Vision par ordinateur**
+
+**Responsable : Membre 2 | Branche GitHub : M2**
+
+## 1. Objectif du module
+
+Le module M2 reçoit l’image de bords préparée par le module M1 et repère les objets présents dans l’image.
+
+Il effectue les opérations suivantes :
+
+1. Extraction des contours avec OpenCV.
+2. Filtrage des contours trop petits.
+3. Calcul d’un rectangle orienté pour chaque objet retenu.
+4. Tri des rectangles de gauche à droite.
+
+Le résultat est une liste de rectangles orientés, transmise au membre 3 pour convertir les dimensions mesurées en pixels vers des dimensions réelles.
+
+## 2. Bibliothèques utilisées
+
+| Bibliothèque | Rôle |
+|---|---|
+| OpenCV (`cv2`) | Extraction des contours et calcul des rectangles orientés |
+| NumPy (`numpy`) | Vérification et manipulation des images sous forme de tableaux |
+| Pytest (`pytest`) | Exécution des tests automatisés |
+
+**Installation :**
+
+```powershell
+python -m pip install opencv-python numpy pytest
+```
+
+## 3. Description des tâches réalisées
+
+| Tâche | Description |
+|---|---|
+| Extraction des contours | Binarisation de l’image, puis extraction des contours avec `cv2.findContours()` |
+| Détection des objets | Filtrage des contours selon leur aire minimale |
+| Calcul des Bounding Boxes | Calcul d’un rectangle orienté avec `cv2.minAreaRect()` |
+| Identification et localisation des objets | Tri des rectangles selon la coordonnée horizontale de leur centre |
+| Tests et corrections | Tests automatisés sur des images synthétiques avec pytest |
+
+## 4. Organisation des fichiers
+
+```text
+object-size-measurement/
+│
+├── preprocess.py
+├── detect.py
+├── test_detect.py
+├── requirements.txt
+└── README_M2.md
+```
+
+`detect.py`, `test_detect.py` et `README_M2.md` sont placés à la racine du projet. Si l’équipe utilise une organisation différente pour les tests ou la documentation, il faut conserver la convention commune.
+
+## 5. Rôle des fichiers Python
+
+**`detect.py` — Module principal**
+
+Contient la fonction `detect_objects(edges, min_area=100)`. Elle reçoit l’image de bords, extrait les contours, filtre les petites détections, calcule les rectangles orientés et les trie de gauche à droite.
+
+**`test_detect.py` — Tests du module**
+
+Crée des images synthétiques contenant des rectangles, appelle `detect_objects()` et vérifie que le résultat est une liste, que les rectangles sont détectés et qu’ils sont triés de gauche à droite. Le fichier vérifie également le comportement avec une image vide et une entrée invalide.
+
+## 6. Ordre d’exécution
+
+Ouvrir le terminal VS Code à la racine du projet.
+
+**Étape 1 — Installer les dépendances**
+
+```powershell
+python -m pip install opencv-python numpy pytest
+```
+
+Si le projet possède déjà un fichier `requirements.txt`, vous pouvez plutôt installer les dépendances du projet avec :
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+**Étape 2 — Exécuter les tests**
+
+```powershell
+python -m pytest -q
+```
+
+Si les tests réussissent, pytest affiche un résultat semblable à :
+
+```text
+5 passed
+```
+
+Le fichier `detect.py` définit une fonction et n’a pas besoin d’être lancé directement pour exécuter les tests. Pytest importe ce module depuis `test_detect.py`.
+
+## 7. Fonctionnement du module
+
+La fonction principale est :
+
+```python
+def detect_objects(edges, min_area=100):
+    ...
+```
+
+**Entrée :** image de bords en niveaux de gris, représentée par un tableau NumPy à deux dimensions.
+
+**Sortie :** liste de rectangles orientés OpenCV, triés de gauche à droite. Chaque rectangle utilise le format suivant :
+
+```text
+((centre_x, centre_y), (largeur, hauteur), angle)
+```
+
+Le paramètre `min_area` permet d’ignorer les contours dont l’aire est inférieure au seuil choisi. Sa valeur par défaut est de 100 pixels carrés. Cette valeur peut nécessiter un ajustement selon la taille et la résolution des images utilisées.
+
+## 8. Intégration avec les autres membres
+
+Le module M1 fournit l’image de bords nettoyée. Le module M2 reçoit cette image et détecte les objets.
+
+Exemple d’utilisation :
+
+```python
+from preprocess import preprocess
+from detect import detect_objects
+
+edges_clean = preprocess(image)
+rectangles = detect_objects(edges_clean)
+```
+
+Le membre 3 pourra utiliser les rectangles pour calculer les dimensions réelles des objets. Le membre 4 intégrera les modules dans le pipeline général et dans l’interface.
+
+## 9. Résultats et limites
+
+Les tests automatisés utilisent des images synthétiques contenant des rectangles. Ils vérifient la détection d’un rectangle, le tri de gauche à droite, le résultat pour une image sans objet et le rejet d’une entrée invalide.
+
+Le mode `cv2.RETR_EXTERNAL` conserve les contours extérieurs. Le seuil `min_area=100` est une valeur de départ et ne convient pas forcément à toutes les images. Des objets rapprochés, des contours incomplets, un arrière-plan complexe ou une résolution différente peuvent affecter la détection.
+
+Il est recommandé de tester le module sur les images réelles du projet et d’ajuster le seuil si nécessaire. Les résultats doivent aussi être vérifiés visuellement.
+
+## 10. Gestion du code avec GitHub
+
+Le travail du membre 2 est développé sur la branche `M2`, ou sur le nom de branche choisi par l’équipe.
+
+Commandes utilisées :
+
+```bash
+git branch --show-current
+git status
+git add detect.py test_detect.py README.md
+git commit -m "M2: detection des objets et tests"
+git push -u origin M2
+```
