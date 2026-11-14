@@ -138,10 +138,8 @@ def preprocess(image):
 # ==========================================
 
 images = [
-    "objet_simple.jpg",
-    "objets_multiples.jpg",
-    "fond complexe.jpg",
-    "objet reference.jpg"
+    "objects.jpg",
+    "objects2.jpg"
 ]
 
 
