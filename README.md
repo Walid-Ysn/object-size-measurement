@@ -1,173 +1,402 @@
-# Module M1 — Prétraitement des images
+# Object Size Measurement — Module M1
 
-**Projet : Object Size Measurement — Vision par ordinateur**
+## Prétraitement d'images pour la mesure d'objets
 
-**Responsable : Membre 1 | Branche GitHub : M1**
+Ce dépôt contient le travail du module **M1** du projet *Object Size Measurement*.
+Le rôle de ce module est de préparer des images avant la détection des objets et le calcul de leurs dimensions.
 
-## 1. Objectif du module
+Le programme transforme une image couleur en une image binaire contenant les contours les plus utiles :
 
-Le module M1 prépare les images pour faciliter la détection des objets et la mesure de leurs dimensions.
+```text
+Image originale
+      ↓
+Niveaux de gris
+      ↓
+Flou gaussien
+      ↓
+Détection des contours Canny
+      ↓
+Fermeture morphologique
+      ↓
+Contours nettoyés
+```
 
-Il reçoit une image et applique successivement :
+Le résultat final peut ensuite être transmis au module chargé d'extraire les contours, d'identifier les objets et de mesurer leur taille.
 
-1. Conversion en niveaux de gris (Grayscale).
-2. Réduction du bruit (Gaussian Blur).
-3. Détection des bords (Canny).
-4. Fermeture morphologique (dilatation et érosion).
+---
 
-Le résultat est une image binaire des bords nettoyés, transmise au membre 2 pour la détection des objets.
+## 1. Objectifs du module
 
-## 2. Bibliothèques utilisées
+Le prétraitement a été réalisé pour :
 
-| Bibliothèque | Rôle |
+- charger et vérifier les images de test ;
+- supprimer les informations de couleur inutiles pour la détection des contours ;
+- réduire le bruit avant la détection ;
+- détecter les bords des objets ;
+- reconnecter les petits espaces dans les contours ;
+- produire une image binaire de même taille que l'image originale ;
+- vérifier automatiquement le format et la validité des résultats ;
+- enregistrer les résultats intermédiaires et finaux afin de permettre une vérification visuelle.
+
+Le module ne mesure pas directement les objets en centimètres ou en millimètres. Il fournit une image préparée qui pourra être utilisée par les modules suivants.
+
+## 2. Images utilisées
+
+Quatre situations sont utilisées pour vérifier le comportement du pipeline :
+
+| Image | Cas testé |
 |---|---|
-| OpenCV (`cv2`) | Traitement d'images, détection des bords, filtrage et sauvegarde |
-| NumPy (`numpy`) | Manipulation et vérification des pixels dans les tests |
-| Pathlib (`Path`) | Gestion des chemins des fichiers et dossiers |
+| `objet_simple.jpg` | Une image contenant un objet simple |
+| `objets_multiples.jpg` | Plusieurs objets dans la même image |
+| `fond complexe.jpg` | Un objet avec un arrière-plan plus difficile |
+| `objet reference.jpg` | Objet servant de référence visuelle |
 
-**Installation :**
+Les images originales se trouvent dans [images_test/](./images_test/).
+
+## 3. Technologies et bibliothèques
+
+| Technologie | Utilisation |
+|---|---|
+| Python | Langage du projet |
+| OpenCV (`cv2`) | Lecture, conversion, filtrage, détection et sauvegarde des images |
+| NumPy (`numpy`) | Vérification du type, des dimensions et des valeurs des pixels |
+| `pathlib` | Gestion portable des chemins et des dossiers |
+| Git/GitHub | Versionnement du travail sur la branche `M1` |
+
+`pathlib` fait partie de Python. Les autres bibliothèques peuvent être installées avec :
 
 ```powershell
 python -m pip install opencv-python numpy
 ```
 
-`pathlib` est déjà inclus dans Python.
+Il est recommandé d'utiliser un environnement virtuel :
 
-## 3. Description des tâches réalisées
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install opencv-python numpy
+```
 
-| Tâche | Description |
-|---|---|
-| Préparation des images | Création d'un dossier contenant quatre images de test |
-| Grayscale | Conversion des images couleur en niveaux de gris |
-| Gaussian Blur | Atténuation du bruit avec un noyau 5 × 5 |
-| Canny | Détection des bords, avec des seuils initiaux de 30 et 90 |
-| Fermeture morphologique | Connexion de petites interruptions des bords avec un noyau 3 × 3 |
-| Pipeline | Regroupement des traitements dans `preprocess(image)` |
-| Tests et corrections | Vérification des sorties et amélioration des paramètres |
-
-## 4. Organisation des fichiers
+## 4. Organisation du projet
 
 ```text
 object-size-measurement/
-│
 ├── images_test/
 │   ├── objet_simple.jpg
 │   ├── objets_multiples.jpg
 │   ├── fond complexe.jpg
 │   └── objet reference.jpg
-│
 ├── results/
-│   ├── grayscale/
-│   ├── blur/
-│   ├── canny/
-│   ├── clean_edges/
-│   ├── pipeline/
-│   └── tests/
-│
-├── preprocess.py
-├── test_images.py
-├── test_pipeline.py
-├── test_final.py
+│   ├── grayscale/       # Images en niveaux de gris
+│   ├── blur/            # Images après flou gaussien
+│   ├── canny/           # Contours détectés par Canny
+│   ├── clean_edges/     # Contours après fermeture morphologique
+│   ├── pipeline/        # Résultats finaux du pipeline
+│   └── tests/           # Comparaisons visuelles
+├── preprocess.py        # Implémentation du prétraitement
+├── test_images.py       # Vérification du chargement des images
+├── test_pipeline.py     # Vérification du pipeline complet
+├── test_final.py        # Validation finale et comparaisons
 └── README.md
 ```
 
-## 5. Rôle des fichiers Python
+Les dossiers de résultats sont créés automatiquement lorsqu'ils n'existent pas.
 
-**`test_images.py` — Chargement des images**
+## 5. Travail réalisé, étape par étape
 
-Premier fichier à exécuter. Il vérifie la présence et la lecture des quatre images, puis affiche leurs dimensions.
+### 5.1 Chargement et vérification des images
 
-**`preprocess.py` — Module principal**
+`test_images.py` charge les quatre images avec `cv2.imread()` et affiche :
 
-Contient les fonctions de conversion Grayscale, Gaussian Blur, Canny, fermeture morphologique et le pipeline complet `preprocess(image)`.
+- le nom de l'image ;
+- sa largeur et sa hauteur ;
+- le nombre de canaux ;
+- le nombre total d'images correctement chargées.
 
-**`test_pipeline.py` — Vérification du pipeline**
+Une image qui ne peut pas être lue est signalée explicitement avec le chemin vérifié.
 
-Teste la fonction `preprocess(image)` sur les quatre images, contrôle le format des résultats et sauvegarde les images finales.
+### 5.2 Conversion en niveaux de gris
 
-**`test_final.py` — Tests finaux**
+La fonction `convert_to_grayscale(image)` se trouve dans [preprocess.py](./preprocess.py).
 
-Vérifie les résultats et génère une comparaison visuelle : Original / Canny / Nettoyage.
+Elle gère :
 
-## 6. Ordre d'exécution des fichiers
+- une image déjà en niveaux de gris ;
+- une image BGR à trois canaux ;
+- une image BGRA à quatre canaux.
 
-Ouvrir le terminal VS Code à la racine du projet.
+Une image absente provoque une erreur `ValueError("Image invalide")`. Les formats non pris en charge sont également refusés.
 
-**Étape 1 — Vérifier le chargement**
+La conversion réduit une image couleur à un seul canal, ce qui simplifie les traitements suivants.
+
+### 5.3 Réduction du bruit avec Gaussian Blur
+
+La fonction `apply_gaussian_blur(gray)` applique :
+
+```python
+cv2.GaussianBlur(gray, (5, 5), 0)
+```
+
+Le noyau `5 × 5` atténue les petites variations et le bruit. Cette étape évite que des détails non pertinents soient interprétés comme des contours.
+
+### 5.4 Détection des contours avec Canny
+
+La fonction `detect_edges(blur)` utilise :
+
+```python
+cv2.Canny(blur, 30, 90)
+```
+
+Les seuils bas et haut sont `30` et `90`. Ils ont été ajustés pour améliorer la visibilité des contours, notamment ceux d'un objet ou d'un tracé peu contrasté.
+
+La sortie est une image binaire : les contours sont blancs (`255`) et le fond est noir (`0`).
+
+### 5.5 Fermeture morphologique
+
+La fonction `close_edges(edges)` applique une fermeture morphologique avec un noyau rectangulaire `3 × 3` :
+
+```python
+kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+cleaned = cv2.morphologyEx(
+    edges,
+    cv2.MORPH_CLOSE,
+    kernel,
+    iterations=1
+)
+```
+
+La fermeture morphologique réalise une dilatation suivie d'une érosion. Elle sert à :
+
+- relier de petites interruptions ;
+- fermer de petits trous ;
+- rendre les contours plus continus ;
+- faciliter l'extraction ultérieure des contours avec `cv2.findContours()`.
+
+### 5.6 Regroupement dans le pipeline
+
+La fonction `preprocess_steps(image)` exécute toutes les étapes et retourne les quatre résultats :
+
+```python
+gray, blur, edges, cleaned = preprocess_steps(image)
+```
+
+La fonction publique `preprocess(image)` utilise le même pipeline, mais retourne uniquement le résultat final :
+
+```python
+from preprocess import preprocess
+
+contours_prepares = preprocess(image)
+```
+
+La sortie respecte les propriétés suivantes :
+
+- deux dimensions ;
+- une taille identique à celle de l'image d'entrée ;
+- type `uint8` ;
+- valeurs de pixels limitées à `0` et `255`.
+
+## 6. Fichiers de résultats
+
+Pour chaque image, `preprocess.py` enregistre :
+
+| Dossier | Suffixe | Contenu |
+|---|---|---|
+| `results/grayscale/` | `_gray.jpg` | Image en niveaux de gris |
+| `results/blur/` | `_blur.jpg` | Image après le flou gaussien |
+| `results/canny/` | `_canny.png` | Contours avant nettoyage |
+| `results/clean_edges/` | `_clean.png` | Contours après nettoyage |
+
+`test_pipeline.py` enregistre le résultat final dans `results/pipeline/` avec le suffixe `_final.png`.
+
+`test_final.py` crée dans `results/tests/` une image de comparaison composée de trois vues :
+
+```text
+Original | Canny | Nettoyage
+```
+
+Chaque vue est redimensionnée à une largeur de 400 pixels et reçoit un titre pour faciliter l'analyse.
+
+## 7. Tests et validations
+
+### Validation du pipeline
+
+`test_pipeline.py` vérifie, pour chaque image :
+
+1. que l'image originale peut être chargée ;
+2. que `preprocess(image)` retourne un résultat ;
+3. que le résultat est en niveaux de gris ;
+4. que ses dimensions correspondent à l'image originale ;
+5. que son type est `numpy.uint8` ;
+6. que ses pixels sont uniquement `0` ou `255` ;
+7. que l'image finale peut être sauvegardée.
+
+Le script compte également les pixels blancs, qui représentent les contours détectés.
+
+### Validation finale
+
+`test_final.py` reprend les contrôles techniques et calcule le nombre de pixels modifiés entre :
+
+- la sortie de Canny ;
+- la sortie après fermeture morphologique.
+
+Cette comparaison permet d'observer l'effet réel du nettoyage morphologique. Le script produit aussi une comparaison visuelle pour chaque image.
+
+## 8. Ordre d'exécution
+
+Depuis la racine du projet :
+
+### Étape 1 — Vérifier les images d'entrée
 
 ```powershell
 python test_images.py
 ```
 
-**Étape 2 — Exécuter le prétraitement**
+### Étape 2 — Exécuter toutes les étapes et sauvegarder les résultats intermédiaires
 
 ```powershell
 python preprocess.py
 ```
 
-**Étape 3 — Tester le pipeline**
+### Étape 3 — Tester la sortie du pipeline
 
 ```powershell
 python test_pipeline.py
 ```
 
-**Étape 4 — Effectuer les tests finaux**
+### Étape 4 — Effectuer la validation finale
 
 ```powershell
 python test_final.py
 ```
 
-Les quatre images doivent pouvoir être traitées sans erreur. Les résultats doivent aussi être vérifiés visuellement.
+Les scripts affichent un bilan sous la forme `nombre réussi / nombre total`. Les fichiers générés peuvent ensuite être ouverts depuis les sous-dossiers de `results/`.
 
-## 7. Fonctionnement du pipeline
+## 8.1. Récapitulatif exact des commandes et des résultats
+
+Toutes les commandes suivantes sont à lancer depuis la racine du projet :
+
+| Commande | Ce qu'elle fait | Résultat affiché ou attendu | Dossier concerné |
+|---|---|---|---|
+| `python test_images.py` | Charge les quatre images et vérifie leur lecture | Affiche les dimensions et les canaux de chaque image, puis `Résultat : 4/4 images chargées avec succès.` si tout est correct | Lit uniquement `images_test/` ; ne crée pas de fichier |
+| `python preprocess.py` | Exécute les quatre étapes du prétraitement sur chaque image | Affiche `Grayscale : OK`, `Gaussian Blur : OK`, `Canny : OK`, `Fermeture morphologique : OK`, les nombres de pixels et un bilan `4/4 images traitees` | Crée les résultats dans `results/grayscale/`, `results/blur/`, `results/canny/` et `results/clean_edges/` |
+| `python test_pipeline.py` | Appelle `preprocess(image)` et vérifie le format de la sortie finale | Vérifie les dimensions, le type `uint8`, le caractère binaire et affiche `Pipeline exécuté avec succès` pour chaque image | Crée les fichiers finaux dans `results/pipeline/` |
+| `python test_final.py` | Refait les vérifications, compare Canny avec le nettoyage et crée une comparaison | Affiche `Test technique réussi`, le nombre de pixels blancs, le nombre de pixels modifiés et un bilan `4/4 tests réussis` si tout est correct | Crée les comparaisons dans `results/tests/` |
+
+### Fichiers produits pour chaque image
+
+Les quatre commandes de traitement utilisent exactement ces images :
+
+- `objet_simple.jpg`
+- `objets_multiples.jpg`
+- `fond complexe.jpg`
+- `objet reference.jpg`
+
+Pour chaque image, le nom de base est conservé et un suffixe indique l'étape :
+
+| Image d'entrée | Niveaux de gris | Flou | Canny | Contours nettoyés | Pipeline final | Comparaison |
+|---|---|---|---|---|---|---|
+| `objet_simple.jpg` | `results/grayscale/objet_simple_gray.jpg` | `results/blur/objet_simple_blur.jpg` | `results/canny/objet_simple_canny.png` | `results/clean_edges/objet_simple_clean.png` | `results/pipeline/objet_simple_final.png` | `results/tests/objet_simple_comparaison.png` |
+| `objets_multiples.jpg` | `results/grayscale/objets_multiples_gray.jpg` | `results/blur/objets_multiples_blur.jpg` | `results/canny/objets_multiples_canny.png` | `results/clean_edges/objets_multiples_clean.png` | `results/pipeline/objets_multiples_final.png` | `results/tests/objets_multiples_comparaison.png` |
+| `fond complexe.jpg` | `results/grayscale/fond complexe_gray.jpg` | `results/blur/fond complexe_blur.jpg` | `results/canny/fond complexe_canny.png` | `results/clean_edges/fond complexe_clean.png` | `results/pipeline/fond complexe_final.png` | `results/tests/fond complexe_comparaison.png` |
+| `objet reference.jpg` | `results/grayscale/objet reference_gray.jpg` | `results/blur/objet reference_blur.jpg` | `results/canny/objet reference_canny.png` | `results/clean_edges/objet reference_clean.png` | `results/pipeline/objet reference_final.png` | `results/tests/objet reference_comparaison.png` |
+
+Le résultat de chaque étape est donc visible séparément :
+
+1. `grayscale` montre la conversion en niveaux de gris ;
+2. `blur` montre la réduction du bruit ;
+3. `canny` montre les contours avant nettoyage ;
+4. `clean_edges` montre les contours après fermeture morphologique ;
+5. `pipeline` contient la sortie finale utilisée par le module suivant ;
+6. `tests` compare visuellement l'original, Canny et le nettoyage.
+
+### Commandes d'installation et de versionnement
+
+Ces commandes servent à préparer l'environnement ou à gérer le projet ; elles ne produisent pas d'images :
+
+| Commande | Résultat |
+|---|---|
+| `python -m venv .venv` | Crée l'environnement virtuel `.venv/` |
+| `.\.venv\Scripts\Activate.ps1` | Active l'environnement virtuel dans PowerShell |
+| `python -m pip install --upgrade pip` | Met à jour `pip` dans l'environnement actif |
+| `python -m pip install opencv-python numpy` | Installe les bibliothèques nécessaires |
+| `git branch --show-current` | Affiche la branche active, ici `M1` |
+| `git status` | Affiche les fichiers modifiés ou non suivis |
+| `git add .` | Prépare les modifications pour un commit |
+| `git commit -m "M1: documentation et validation du pretraitement"` | Enregistre les modifications dans Git |
+| `git push origin M1` | Envoie la branche `M1` vers le dépôt distant |
+
+## 9. Paramètres importants
+
+Les paramètres actuellement utilisés sont :
+
+| Traitement | Paramètre |
+|---|---|
+| Flou gaussien | Noyau `(5, 5)` |
+| Canny | Seuils `30` et `90` |
+| Morphologie | Noyau rectangulaire `(3, 3)` |
+| Morphologie | Une itération |
+| Comparaison visuelle | Largeur de prévisualisation : `400` pixels |
+
+Ces paramètres sont adaptés aux images de test du projet, mais ils ne sont pas universels. Une autre résolution, un autre éclairage ou un autre arrière-plan peut nécessiter un nouvel ajustement.
+
+## 10. Utilisation par les modules suivants
+
+Le module suivant peut récupérer directement les contours nettoyés :
 
 ```python
-def preprocess(image):
-    gray = convert_to_grayscale(image)
-    blur = apply_gaussian_blur(gray)
-    edges = detect_edges(blur)
-    cleaned = close_edges(edges)
-
-    return cleaned
-```
-
-**Entrée :** image originale fournie sous forme de tableau OpenCV.
-
-**Sortie :** image binaire contenant les bords nettoyés, avec des pixels noirs (0) et blancs (255).
-
-## 8. Intégration avec les autres membres
-
-Le membre 4 s'occupe de l'importation de l'image depuis l'interface.
-
-Le module M1 reçoit cette image, la prétraite et fournit le résultat au membre 2.
-
-Exemple d'utilisation :
-
-```python
+import cv2
 from preprocess import preprocess
 
+image = cv2.imread("images_test/objet_simple.jpg")
 edges_clean = preprocess(image)
+
+contours, hierarchy = cv2.findContours(
+    edges_clean,
+    cv2.RETR_EXTERNAL,
+    cv2.CHAIN_APPROX_SIMPLE
+)
 ```
 
-Le membre 2 utilise ensuite `edges_clean` pour extraire les contours avec `cv2.findContours()`.
+À partir de ces contours, les étapes suivantes peuvent sélectionner les objets, calculer leurs dimensions en pixels et convertir ces dimensions en unités réelles grâce à une référence connue.
 
-Le membre 3 s'occupe du calcul des dimensions réelles en cm/mm.
+Le module d'interface ou d'importation fournit l'image. Le module M1 la prétraite. Les modules suivants exploitent ensuite les contours pour la détection et la mesure.
 
-## 9. Résultats et limites
+## 11. Résultats et limites
 
-Les images de test permettent de vérifier les différentes étapes du prétraitement.
+### Résultats obtenus
 
-Le réglage Canny `(30, 90)` a amélioré la visibilité des contours du crayon. Cependant, ces paramètres ne garantissent pas une bonne détection sur toutes les images.
+- Les quatre images de test sont prises en charge par le pipeline.
+- Les sorties intermédiaires sont sauvegardées séparément.
+- Le résultat final est binaire et conserve les dimensions de l'image originale.
+- La fermeture morphologique améliore la continuité des contours détectés.
+- Les scripts de test permettent une validation automatique et une vérification visuelle.
 
-Les images très complexes peuvent produire de nombreux contours parasites. Pour effectuer des mesures fiables, il est recommandé d'utiliser des objets clairement visibles, séparés et accompagnés d'une référence de taille connue.
+### Limites connues
 
-## 10. Gestion du code avec GitHub
+- Canny peut détecter des contours parasites dans un arrière-plan complexe.
+- Les seuils `30` et `90` peuvent être trop sensibles ou trop stricts selon l'éclairage.
+- La fermeture morphologique peut relier des contours proches qui appartiennent à des objets différents.
+- Le module ne fait pas encore la segmentation avancée, la sélection automatique de l'objet ou la conversion pixels/cm.
+- Une image dont aucun contour n'est détecté est signalée par un avertissement, mais n'est pas automatiquement corrigée.
 
-Le travail du membre 1 est développé sur la branche `M1`.
+Pour obtenir des mesures fiables, il est préférable d'utiliser des objets suffisamment contrastés, séparés les uns des autres et photographiés avec une référence de taille connue.
 
-Commandes utilisées :
+## 12. Versionnement du travail
 
-```bash
+Le développement du module a été réalisé sur la branche `M1`. Les principales étapes suivies sont :
+
+1. création du module de prétraitement ;
+2. ajout de la détection Canny ;
+3. ajout de la fermeture morphologique ;
+4. amélioration des seuils et du pipeline ;
+5. ajout des tests de chargement, de pipeline et de validation finale ;
+6. génération des résultats intermédiaires et des comparaisons ;
+7. validation et documentation du module.
+
+Commandes Git utilisées pour le suivi du travail :
+
+```powershell
 git branch --show-current
 git status
 git add .

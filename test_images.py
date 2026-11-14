@@ -1,4 +1,3 @@
-
 import cv2
 from pathlib import Path
 
@@ -7,10 +6,8 @@ dossier = Path(__file__).resolve().parent / "images_test"
 
 # Liste des 4 images
 images = [
-    "objet_simple.jpg",
-    "objets_multiples.jpg",
-    "fond complexe.jpg",
-    "objet reference.jpg"
+    "objects.jpg",
+    "objects2.jpg"
 ]
 
 # Compteur des images chargées
