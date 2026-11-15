@@ -66,16 +66,18 @@ def apply_gaussian_blur(gray):
 
 
 # ==========================================
-# TACHE 4 : DETECTION CANNY CORRIGEE
+# TACHE 4 : DETECTION CANNY CORRIGEE (seuils 50 / 150)
 # ==========================================
 
 def detect_edges(blur):
 
-    # Seuils plus sensibles pour le crayon
+    # Seuils 50 / 150 (avant : 30 / 90).
+    # Avec 30 / 90, les veines du bois du fond étaient détectées comme des bords
+    # et se collaient aux objets (faux objets, comprimé marron mal mesuré).
     edges = cv2.Canny(
         blur,
-        30,
-        90
+        50,
+        150
     )
 
     return edges
@@ -87,10 +89,12 @@ def detect_edges(blur):
 
 def close_edges(edges):
 
-    # Noyau rectangulaire 3x3
+    # Noyau rectangulaire 5x5 (avant : 3x3).
+    # Avec des seuils Canny plus hauts, les bords des objets ont quelques trous :
+    # un noyau plus grand les referme pour garder des contours complets.
     kernel = cv2.getStructuringElement(
         cv2.MORPH_RECT,
-        (3, 3)
+        (5, 5)
     )
 
     # Dilatation puis erosion
