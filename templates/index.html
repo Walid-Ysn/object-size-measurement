@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="action">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="theme-color" content="#0F172A">
+  <title>Object-SM — Object Measurement Workbench</title>
+  <meta name="description" content="Calibrate and measure objects from photographs.">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-workbench">Skip to workbench</a>
+  <header class="topbar">
+    <div class="brand-block">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+      <div>
+        <h1>Object-SM</h1>
+        <p>Measurement workbench</p>
+      </div>
+    </div>
+    <div class="status-strip" aria-label="Measurement status">
+      <div><span>Scale</span><strong id="scaleReadout">— px/cm</strong></div>
+      <div><span>Objects</span><strong id="objectCount">—</strong></div>
+      <button id="loadSampleBtn" class="button button-secondary" type="button">Load sample</button>
+      <button id="resetBtn" class="icon-button" type="button" title="Reset workbench" aria-label="Reset workbench">Clear</button>
+    </div>
+  </header>
+
+  <main id="main-workbench" class="workbench">
+    <aside class="input-rail" aria-label="Image and calibration controls">
+      <section class="panel source-panel">
+        <div class="panel-heading">
+          <h2>Source</h2>
+          <span id="sourceStatus" class="status-dot">No image</span>
+        </div>
+        <div class="source-tabs" role="tablist" aria-label="Image source">
+          <button class="source-tab active" type="button" role="tab" aria-selected="true" data-source="file">File</button>
+          <button class="source-tab" type="button" role="tab" aria-selected="false" data-source="camera">Camera</button>
+          <button class="source-tab" type="button" role="tab" aria-selected="false" data-source="phone">Phone</button>
+        </div>
+
+        <div class="source-view active" data-view="file">
+          <label id="dropZone" class="drop-zone" for="fileInput">
+            <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
+            <strong>Drop an image here</strong>
+            <span>or choose a file</span>
+          </label>
+          <select id="sampleSelect" class="select" aria-label="Bundled sample image">
+            <option value="">Choose sample image</option>
+          </select>
+        </div>
+
+        <div class="source-view" data-view="camera">
+          <video id="cameraPreview" playsinline muted></video>
+          <div class="camera-controls">
+            <select id="cameraSelect" class="select" aria-label="Camera device"></select>
+            <button id="startCameraBtn" class="button button-secondary" type="button">Start camera</button>
+            <button id="captureBtn" class="button button-primary" type="button" disabled>Capture frame</button>
+          </div>
+          <p id="cameraStatus" class="field-help">Use a laptop or external camera.</p>
+        </div>
+
+        <div class="source-view" data-view="phone">
+          <label class="phone-input" for="phoneInput">
+            <input id="phoneInput" type="file" accept="image/*" capture="environment">
+            <strong>Take or choose a photo</strong>
+            <span>Phone camera or gallery</span>
+          </label>
+          <p class="field-help">A transferred phone photo can be loaded with the file flow above.</p>
+        </div>
+      </section>
+
+      <section class="panel calibration-panel">
+        <div class="panel-heading"><h2>Calibration</h2></div>
+        <div class="field-grid">
+          <label class="field">
+            <span>Reference width <b>cm</b></span>
+            <input id="referenceWidth" type="number" step="0.001" min="0.001" value="2.5" inputmode="decimal">
+            <small id="referenceWidthError"></small>
+          </label>
+          <label class="field">
+            <span>Reference height <b>cm</b></span>
+            <input id="referenceHeight" type="number" step="0.001" min="0.001" placeholder="Optional" inputmode="decimal">
+          </label>
+          <label class="field">
+            <span>Minimum size <b>cm</b></span>
+            <input id="minSize" type="number" step="0.01" min="0.001" value="0.5" inputmode="decimal">
+          </label>
+          <label class="field">
+            <span>Minimum area <b>px</b></span>
+            <input id="minArea" type="number" step="1" min="0" value="100" inputmode="numeric">
+          </label>
+          <label class="field field-wide">
+            <span>Reference object</span>
+            <select id="referenceIndex" class="select" disabled>
+              <option value="">Leftmost detected object</option>
+            </select>
+          </label>
+        </div>
+        <button id="measureBtn" class="button button-primary measure-button" type="button" disabled>Measure objects</button>
+      </section>
+    </aside>
+
+    <section class="canvas-panel" aria-label="Image preview">
+      <div class="canvas-toolbar">
+        <div class="segmented" role="tablist" aria-label="Preview mode">
+          <button class="active" type="button" role="tab" aria-selected="true" data-stage="annotated">Annotated</button>
+          <button type="button" role="tab" aria-selected="false" data-stage="edges">Edges</button>
+          <button type="button" role="tab" aria-selected="false" data-stage="original">Original</button>
+        </div>
+        <div class="zoom-controls">
+          <button id="zoomOut" class="icon-button square" type="button" aria-label="Zoom out">−</button>
+          <span id="zoomReadout">100%</span>
+          <button id="zoomIn" class="icon-button square" type="button" aria-label="Zoom in">+</button>
+          <button id="zoomReset" class="icon-button" type="button">Reset</button>
+        </div>
+      </div>
+
+      <div id="canvasViewport" class="canvas-viewport">
+        <div id="canvasEmpty" class="canvas-empty">
+          <div class="target-glyph" aria-hidden="true"><span></span></div>
+          <h2>Load an image to begin</h2>
+          <p>Choose a file, a bundled sample, or capture a frame.</p>
+        </div>
+        <div id="canvasContent" class="canvas-content hidden">
+          <img id="previewImage" alt="Measurement preview">
+          <svg id="overlay" aria-label="Detected object overlays"></svg>
+        </div>
+      </div>
+
+      <div class="nuance-strip">
+        <span>Reference by leftmost default</span>
+        <span>Coplanar objects only</span>
+        <span>External contours</span>
+      </div>
+    </section>
+
+    <aside class="results-panel" aria-label="Measurement results">
+      <section class="panel warning-panel">
+        <div class="panel-heading"><h2>Check</h2></div>
+        <div id="warningList" class="warning-list">
+          <p>No run yet.</p>
+        </div>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="table-heading">
+          <h2>Measurements</h2>
+          <div class="unit-toggle" aria-label="Measurement unit">
+            <button class="active" type="button" data-unit="cm">cm</button>
+            <button type="button" data-unit="mm">mm</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Object</th>
+                <th>Length</th>
+                <th>Width</th>
+              </tr>
+            </thead>
+            <tbody id="measurementsBody">
+              <tr><td colspan="3" class="empty-row">No measurements</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="export-actions">
+        <button id="downloadImageBtn" class="button button-primary" type="button" disabled>Download image</button>
+        <button id="exportCsvBtn" class="button button-secondary" type="button" disabled>Export CSV</button>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -3,11 +3,53 @@
 Python/OpenCV pipeline that estimates object dimensions in centimeters and
 millimeters from a photograph containing an object of known size. Tasks 1–3
 (preprocessing, object detection, and measurement) are available as Python
-functions and as a command-line workflow. A graphical interface is not yet
-included.
+functions and a Flask web workbench. The interface is named Object-SM and does
+not require sign-in or login.
+
+## Object-SM web workbench
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Open `http://127.0.0.1:5000`. If PowerShell blocks environment activation,
+use the explicit interpreter commands below instead:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py
+```
+
+Always run pytest with the same interpreter:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+ The interface supports bundled samples, diskuploads, phone camera/gallery input, and browser camera capture. It uses the
+existing core modules; no measurement math is duplicated in the web layer.
+
+### Web endpoints
+
+- `GET /` — Object-SM workbench.
+- `GET /api/samples` — bundled sample image metadata.
+- `GET /api/sample/<filename>` — load an existing sample preview.
+- `POST /api/measure` — measure a multipart upload, JSON base64 image, or bundled sample.
+- `GET /api/preview/<session_id>/<stage>` — original, edge, or annotated preview.
+- `GET /api/export/image/<session_id>` — download the annotated PNG.
+- `GET /api/export/csv/<session_id>` — download CSV measurements.
+
+`POST /api/measure` accepts `reference_width_cm` and optional
+`reference_height_cm`, `min_size_cm`, `min_area`, and `reference_index` fields.
+It returns `pixels_per_cm`, `reference_index`, `objects`, `warnings`, detected
+count, and preview URLs. Invalid requests return JSON `error` responses.
+
+Camera sessions use browser `getUserMedia` only. Captured frames are sent to
+Flask and no camera lock is retained by the server. Uploaded images and exports
+are kept only for the short-lived application session or HTTP response.
 
 ## Requirements and setup
-
 Python 3.9 or later is recommended. Install compatible current releases with:
 
 ```powershell
@@ -28,11 +70,16 @@ object-size-measurement/
 ├── preprocess.py                # Grayscale, blur, Canny, morphological close
 ├── detect.py                    # Contours and oriented rectangles
 ├── measure.py                   # Scale, dimensions, annotation, CSV export
+├── app.py                       # Flask API and web app entrypoint
+├── templates/index.html         # Object-SM workbench markup
+├── static/styles.css            # Three-color responsive UI
+├── static/app.js                # Source flows, canvas/table sync, exports
 ├── test_images.py               # Sample-image checks and CLI
 ├── test_final.py                # Preprocessing checks/comparison and CLI
 ├── test_detect.py               # Detection unit tests
 ├── test_measure.py              # Measurement and integration unit tests
 ├── test_pipeline_mesure.py      # End-to-end test and CLI
+├── test_flask_app.py            # Flask routes and image/export tests
 ├── requirements.txt
 └── README.md
 ```

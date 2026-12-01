@@ -11,9 +11,6 @@ htmlcov/
 
 # Environnements virtuels
 .venv/
-venv/
-env/
-ENV/
 
 # Outils Python
 build/
