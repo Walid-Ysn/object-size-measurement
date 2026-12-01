@@ -1,39 +1,48 @@
-import cv2
+"""Check that each bundled sample image can be read by OpenCV."""
+
 from pathlib import Path
 
-# Dossier contenant les images
-dossier = Path(__file__).resolve().parent / "images_test"
+import cv2
+import pytest
 
-# Liste des 4 images
-images = [
+IMAGE_DIR = Path(__file__).resolve().parent / "images_test"
+IMAGES = (
+    "objet_simple.jpg",
+    "objets_multiples.jpg",
+    "objet reference.jpg",
     "objects.jpg",
-    "objects2.jpg"
-]
+    "objects2.jpg",
+    "fond complexe.jpg",
+)
 
-# Compteur des images chargées
-compteur = 0
 
-for nom_image in images:
+@pytest.mark.parametrize("image_name", IMAGES)
+def test_sample_image_loads(image_name):
+    image = cv2.imread(str(IMAGE_DIR / image_name))
+    assert image is not None, f"Impossible de charger {image_name}"
+    assert image.ndim == 3
+    assert image.shape[2] == 3
 
-    chemin = dossier / nom_image
 
-    # Charger l'image
-    image = cv2.imread(str(chemin))
+def main():
+    succeeded = 0
+    for image_name in IMAGES:
+        image_path = IMAGE_DIR / image_name
+        image = cv2.imread(str(image_path))
+        if image is None:
+            print(f"Erreur : impossible de charger {image_name}")
+            print(f"Chemin vérifié : {image_path}")
+            continue
 
-    if image is not None:
-        print(f"Image chargée avec succès : {nom_image}")
+        height, width, channels = image.shape
+        print(f"Image chargée : {image_name}")
+        print(f"Dimensions : {width} x {height}; canaux : {channels}")
+        succeeded += 1
 
-        hauteur, largeur, canaux = image.shape
+    print(f"Résultat : {succeeded}/{len(IMAGES)} images chargées.")
+    if succeeded != len(IMAGES):
+        raise SystemExit(1)
 
-        print(f"Dimensions : {largeur} x {hauteur}")
-        print(f"Canaux : {canaux}")
-        print("---------------------------")
 
-        compteur += 1
-
-    else:
-        print(f"Erreur : impossible de charger {nom_image}")
-        print(f"Chemin vérifié : {chemin}")
-
-# Résultat final
-print(f"\nRésultat : {compteur}/{len(images)} images chargées avec succès.")
+if __name__ == "__main__":
+    main()

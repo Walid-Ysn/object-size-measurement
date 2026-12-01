@@ -57,6 +57,29 @@ def test_empty_image_returns_empty_list():
     assert detect_objects(edges) == []
 
 
+@pytest.mark.parametrize(
+    "edges",
+    [np.zeros((20, 30), dtype=np.uint8), np.full((20, 30), 255, dtype=np.uint8)],
+)
+def test_uniform_edge_maps_return_no_objects(edges):
+    assert detect_objects(edges) == []
+
+
+def test_no_contours_passing_min_area_returns_empty_list():
+    edges = make_edges((40, 60, 10, 10))
+
+    assert detect_objects(edges, min_area=10_000) == []
+
+
 def test_invalid_input_is_rejected():
     with pytest.raises(TypeError):
         detect_objects(None)
+
+
+def test_invalid_min_area_is_rejected():
+    with pytest.raises(TypeError):
+        detect_objects(make_edges(), "100")
+    with pytest.raises(ValueError):
+        detect_objects(make_edges(), float("nan"))
+    with pytest.raises(TypeError, match="uint8"):
+        detect_objects(np.zeros((10, 10), dtype=np.float32))

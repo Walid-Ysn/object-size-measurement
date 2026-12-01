@@ -9,6 +9,10 @@ de 2,5 cm) doit être l'objet le plus à gauche de la photo.
 """
 
 import csv
+import math
+from collections.abc import Mapping
+from numbers import Integral, Real
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -31,13 +35,21 @@ def _check_rectangle(rectangle):
     """Vérifie qu'un rectangle a bien le format ((cx, cy), (w, h), angle)."""
     try:
         (cx, cy), (w, h), angle = rectangle
-        float(cx), float(cy), float(w), float(h), float(angle)
     except (TypeError, ValueError):
         raise ValueError(
             "Un rectangle doit avoir le format ((cx, cy), (largeur, hauteur), angle)."
         )
-    if w < 0 or h < 0:
-        raise ValueError("La largeur et la hauteur d'un rectangle doivent être positives.")
+    values = (cx, cy, w, h, angle)
+    if any(isinstance(value, bool) or not isinstance(value, Real) for value in values):
+        raise ValueError("Les coordonnées, dimensions et angle du rectangle doivent être numériques.")
+    try:
+        finite_values = all(math.isfinite(float(value)) for value in values)
+    except OverflowError:
+        finite_values = False
+    if not finite_values:
+        raise ValueError("Les coordonnées, dimensions et angle du rectangle doivent être finis.")
+    if w <= 0 or h <= 0:
+        raise ValueError("La largeur et la hauteur d'un rectangle doivent être strictement positives.")
 
 
 def _check_rectangles(rectangles):
@@ -50,10 +62,14 @@ def _check_rectangles(rectangles):
 
 
 def _check_positive(value, name):
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, Real):
         raise TypeError(f"{name} doit être un nombre.")
-    if value <= 0:
-        raise ValueError(f"{name} doit être strictement positif.")
+    try:
+        finite = math.isfinite(float(value))
+    except OverflowError:
+        finite = False
+    if not finite or value <= 0:
+        raise ValueError(f"{name} doit être un nombre fini strictement positif.")
 
 
 def rectangle_size_px(rectangle):
@@ -92,8 +108,6 @@ def compute_pixels_per_cm(reference_rectangle, reference_width_cm, reference_hei
     """
     _check_positive(reference_width_cm, "reference_width_cm")
     length_px, width_px = rectangle_size_px(reference_rectangle)
-    if length_px == 0:
-        raise ValueError("L'objet de référence a une taille nulle en pixels.")
 
     if reference_height_cm is None:
         return length_px / reference_width_cm
@@ -104,6 +118,11 @@ def compute_pixels_per_cm(reference_rectangle, reference_width_cm, reference_hei
     return (length_px / real_length + width_px / real_width) / 2
 
 
+def compute_scale(ref_box, ref_size_cm):
+    """Compatibility API: return pixels per centimeter for a reference box."""
+    return compute_pixels_per_cm(ref_box, ref_size_cm)
+
+
 # ---------------------------------------------------------------------------
 # [Tache 3] Conversion pixels vers cm/mm — 1 h
 # ---------------------------------------------------------------------------
@@ -111,6 +130,14 @@ def compute_pixels_per_cm(reference_rectangle, reference_width_cm, reference_hei
 def pixels_to_cm(pixels, pixels_per_cm):
     """Convertit une distance en pixels en centimètres."""
     _check_positive(pixels_per_cm, "pixels_per_cm")
+    if isinstance(pixels, bool) or not isinstance(pixels, Real):
+        raise TypeError("pixels doit être un nombre.")
+    try:
+        finite = math.isfinite(float(pixels))
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError("pixels doit être un nombre fini.")
     if pixels < 0:
         raise ValueError("pixels doit être positif ou nul.")
     return pixels / pixels_per_cm
@@ -162,11 +189,28 @@ def measure_object(rectangle, pixels_per_cm):
     }
 
 
-def measure_objects(rectangles, reference_width_cm, reference_height_cm=None, min_size_cm=None):
+def measure(box, px_per_cm):
+    """Compatibility API returning ``(length_cm, width_cm)``."""
+    result = measure_object(box, px_per_cm)
+    return result["length_cm"], result["width_cm"]
+
+
+def measure_objects(
+    rectangles,
+    reference_width_cm,
+    reference_height_cm=None,
+    min_size_cm=None,
+    reference_index=None,
+):
     """Fonction principale à appeler après detect_objects().
 
     min_size_cm (optionnel) : les objets dont la largeur réelle est plus petite
     sont considérés comme du bruit (texture du fond, reflets...) et retirés.
+    reference_index (optionnel) : position, à partir de zéro, du rectangle de
+    référence dans la liste d'entrée. Par défaut, le rectangle le plus à gauche.
+
+    reference_index est la position de la référence dans la liste retournée
+    après filtrage, tandis que l'argument optionnel est une position d'entrée.
 
     Renvoie un dictionnaire :
         {
@@ -182,13 +226,20 @@ def measure_objects(rectangles, reference_width_cm, reference_height_cm=None, mi
     de taille nulle...) lèvent ValueError ou TypeError. Les problèmes non
     bloquants sont ajoutés dans "warnings".
     """
-    reference_index = find_reference_object(rectangles)
+    _check_rectangles(rectangles)
+    if reference_index is None:
+        reference_index = find_reference_object(rectangles)
+    elif isinstance(reference_index, bool) or not isinstance(reference_index, Integral):
+        raise TypeError("reference_index doit être un entier.")
+    elif not 0 <= reference_index < len(rectangles):
+        raise ValueError("reference_index doit désigner un rectangle de la liste.")
+    else:
+        reference_index = int(reference_index)
+
     reference = rectangles[reference_index]
     pixels_per_cm = compute_pixels_per_cm(reference, reference_width_cm, reference_height_cm)
 
     warnings = []
-    if len(rectangles) == 1:
-        warnings.append("Seul l'objet de référence a été détecté : aucun objet à mesurer.")
     if reference_height_cm is None and not is_round(reference):
         warnings.append(
             "La référence n'est ni ronde ni carrée : donnez aussi reference_height_cm "
@@ -201,26 +252,28 @@ def measure_objects(rectangles, reference_width_cm, reference_height_cm=None, mi
     objects = []
     ignored = 0
     for position, rectangle in enumerate(rectangles):
-        measure = measure_object(rectangle, pixels_per_cm)
+        measured = measure_object(rectangle, pixels_per_cm)
         is_reference = position == reference_index
 
-        # Retire le bruit : objet trop fin en taille réelle (jamais la référence)
-        if not is_reference and min_size_cm is not None and measure["width_cm"] < min_size_cm:
+        width_cm = rectangle_size_px(rectangle)[1] / pixels_per_cm
+        if not is_reference and min_size_cm is not None and width_cm < min_size_cm:
             ignored += 1
             continue
 
         index = len(objects)
         if is_reference:
             new_reference_index = index
-        measure["index"] = index
-        measure["is_reference"] = is_reference
-        objects.append(measure)
+        measured["index"] = index
+        measured["is_reference"] = is_reference
+        objects.append(measured)
 
         if rectangle_size_px(rectangle)[1] < MIN_RELIABLE_SIZE_PX:
             warnings.append(f"Objet {index} très petit sur l'image : mesure peu fiable.")
 
     if ignored:
         warnings.append(f"{ignored} objet(s) plus petit(s) que {min_size_cm} cm ignoré(s) (bruit).")
+    if len(objects) == 1:
+        warnings.append("Seul l'objet de référence a été conservé : aucun objet à mesurer.")
     reference_index = new_reference_index
 
     return {
@@ -242,32 +295,90 @@ CSV_FIELDS = [
 
 
 def save_results_csv(result, path):
-    """Enregistre les mesures dans un fichier CSV."""
-    with open(path, "w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=CSV_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(result["objects"])
+    """Write measurements to CSV, creating the parent directory on demand."""
+    if not isinstance(result, Mapping) or not isinstance(result.get("objects"), list):
+        raise ValueError("result doit contenir une liste 'objects'.")
+    if any(not isinstance(obj, Mapping) for obj in result["objects"]):
+        raise ValueError("Chaque mesure doit être un dictionnaire.")
+    try:
+        output_path = Path(path)
+    except (TypeError, ValueError) as error:
+        raise ValueError("path doit désigner un fichier CSV valide.") from error
+
+    try:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with output_path.open("w", newline="", encoding="utf-8") as file:
+            writer = csv.DictWriter(file, fieldnames=CSV_FIELDS, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(result["objects"])
+    except OSError as error:
+        raise OSError(f"Impossible d'écrire le fichier CSV '{output_path}': {error}") from error
 
 
 def draw_measurements(image, result):
-    """Dessine les rectangles et les dimensions sur une copie de l'image.
+    """Draw rectangles and labels on a copy of the input image.
 
-    Référence en bleu, autres objets en vert.
+    Objects may omit ``is_reference`` and ``is_round``; these default to false.
     """
-    output = image.copy()
-    if output.ndim == 2:
-        output = cv2.cvtColor(output, cv2.COLOR_GRAY2BGR)
+    if not isinstance(image, np.ndarray) or image.size == 0:
+        raise ValueError("image doit être un tableau NumPy non vide.")
+    if image.dtype != np.uint8:
+        raise TypeError("image doit utiliser le type uint8.")
+    if image.ndim == 2:
+        output = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    elif image.ndim == 3 and image.shape[2] == 3:
+        output = image.copy()
+    elif image.ndim == 3 and image.shape[2] == 4:
+        output = image.copy()
+    else:
+        raise ValueError("image doit être en niveaux de gris, BGR ou BGRA.")
+    if not isinstance(result, Mapping) or not isinstance(result.get("objects"), list):
+        raise ValueError("result doit contenir une liste 'objects'.")
+
+    color_channels = output.shape[2]
+    blue = (255, 0, 0, 255) if color_channels == 4 else (255, 0, 0)
+    green = (0, 255, 0, 255) if color_channels == 4 else (0, 255, 0)
 
     for obj in result["objects"]:
-        color = (255, 0, 0) if obj["is_reference"] else (0, 255, 0)
+        if not isinstance(obj, Mapping):
+            raise ValueError("Chaque mesure doit être un dictionnaire.")
+        if "rectangle" not in obj:
+            raise ValueError("Chaque mesure doit contenir un rectangle.")
+        _check_rectangle(obj["rectangle"])
+        if "length_cm" not in obj or "width_cm" not in obj:
+            raise ValueError("Chaque mesure doit contenir length_cm et width_cm.")
+        lengths = (obj["length_cm"], obj["width_cm"])
+        if any(isinstance(value, bool) or not isinstance(value, Real) for value in lengths):
+            raise TypeError("length_cm et width_cm doivent être numériques.")
+        try:
+            finite_lengths = all(math.isfinite(float(value)) for value in lengths)
+        except OverflowError:
+            finite_lengths = False
+        if not finite_lengths or any(value < 0 for value in lengths):
+            raise ValueError("length_cm et width_cm doivent être finis et positifs ou nuls.")
+
+        is_reference = obj.get("is_reference", False)
+        is_round_object = obj.get("is_round", False)
+        if not isinstance(is_reference, bool) or not isinstance(is_round_object, bool):
+            raise TypeError("is_reference et is_round doivent être booléens.")
+        color = blue if is_reference else green
         box = cv2.boxPoints(obj["rectangle"]).astype(np.int32)
         cv2.drawContours(output, [box], -1, color, 2)
 
-        if obj["is_round"]:
-            label = f"D = {obj['diameter_cm']:.1f} cm"
+        diameter = obj.get("diameter_cm")
+        if is_round_object and diameter is not None:
+            if isinstance(diameter, bool) or not isinstance(diameter, Real):
+                raise TypeError("diameter_cm doit être numérique.")
+            try:
+                finite_diameter = math.isfinite(float(diameter))
+            except OverflowError:
+                finite_diameter = False
+            if not finite_diameter or diameter < 0:
+                raise ValueError("diameter_cm doit être fini et positif ou nul.")
+            label = f"D = {diameter:.1f} cm"
         else:
             label = f"{obj['length_cm']:.1f} x {obj['width_cm']:.1f} cm"
-        if obj["is_reference"]:
+        if is_reference:
             label = "REF " + label
         x = int(box[:, 0].min())
         y = max(int(box[:, 1].min()) - 8, 12)

@@ -1,5 +1,6 @@
 
 import cv2
+import numpy as np
 from pathlib import Path
 
 # ==========================================
@@ -15,16 +16,6 @@ DOSSIER_BLUR = BASE_DIR / "results" / "blur"
 DOSSIER_CANNY = BASE_DIR / "results" / "canny"
 DOSSIER_CLEAN = BASE_DIR / "results" / "clean_edges"
 
-# Création automatique des dossiers
-for dossier in [
-    DOSSIER_GRAY,
-    DOSSIER_BLUR,
-    DOSSIER_CANNY,
-    DOSSIER_CLEAN
-]:
-    dossier.mkdir(parents=True, exist_ok=True)
-
-
 # ==========================================
 # TACHE 2 : CONVERSION GRAYSCALE
 # ==========================================
@@ -34,15 +25,24 @@ def convert_to_grayscale(image):
     if image is None:
         raise ValueError("Image invalide")
 
+    if not isinstance(image, np.ndarray):
+        raise ValueError("Format d'image non pris en charge")
+
+    if image.size == 0:
+        raise ValueError("Image invalide : ses dimensions doivent être non nulles.")
+
+    if image.dtype != np.uint8:
+        raise ValueError("L'image doit utiliser le type uint8.")
+
     if image.ndim == 2:
         return image.copy()
 
-    if image.shape[2] == 3:
+    if image.ndim == 3 and image.shape[2] == 3:
         return cv2.cvtColor(
             image, cv2.COLOR_BGR2GRAY
         )
 
-    if image.shape[2] == 4:
+    if image.ndim == 3 and image.shape[2] == 4:
         return cv2.cvtColor(
             image, cv2.COLOR_BGRA2GRAY
         )
@@ -138,7 +138,7 @@ def preprocess(image):
 
 
 # ==========================================
-# TEST SUR LES 4 IMAGES
+# Images traitées par le CLI de prétraitement
 # ==========================================
 
 images = [
@@ -148,6 +148,14 @@ images = [
 
 
 if __name__ == "__main__":
+
+    for dossier in [
+        DOSSIER_GRAY,
+        DOSSIER_BLUR,
+        DOSSIER_CANNY,
+        DOSSIER_CLEAN
+    ]:
+        dossier.mkdir(parents=True, exist_ok=True)
 
     compteur = 0
 

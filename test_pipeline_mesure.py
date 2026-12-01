@@ -1,51 +1,38 @@
-"""Test du pipeline complet sur les vraies images :
-preprocess (Membre 1) -> detect_objects (Membre 2) -> measure_objects (Membre 3).
+"""End-to-end CLI and test for preprocessing, detection, and measurement."""
 
-Lancer avec : python test_pipeline_mesure.py
-L'objet de référence doit être l'objet le plus à gauche de chaque photo.
-"""
-
-import cv2
+import argparse
 from pathlib import Path
 
-from preprocess import preprocess
+import cv2
+
 from detect import detect_objects
-from measure import measure_objects, draw_measurements, save_results_csv
+from measure import draw_measurements, measure_objects, save_results_csv
+from preprocess import preprocess
 
 BASE_DIR = Path(__file__).resolve().parent
-
 DOSSIER_IMAGES = BASE_DIR / "images_test"
 DOSSIER_MESURES = BASE_DIR / "results" / "mesures"
 
-DOSSIER_MESURES.mkdir(parents=True, exist_ok=True)
-
-# Pour chaque image : taille réelle de l'objet de référence (le plus à gauche), en cm.
-# (largeur_cm, hauteur_cm) : hauteur_cm = None si la référence est ronde ou carrée.
+# Known physical dimensions of the leftmost reference object, in centimeters.
 REFERENCES = {
-    "objects.jpg": (2.426, None),   # pièce américaine de 25 cents : 24,26 mm
-    "objects2.jpg": (2.3, None),    # pièce de 5 roupies : environ 23 mm, à vérifier avec une règle
+    "objects.jpg": (2.426, None),
+    "objects2.jpg": (2.3, None),
 }
-
-# Les objets plus fins que cette taille sont considérés comme du bruit
 TAILLE_MIN_CM = 0.5
 
-# Mêmes images que dans preprocess.py (Membre 1)
-images = list(REFERENCES)
 
-# Le "if __name__" évite que pytest lance ce script en collectant les tests
-if __name__ == "__main__":
+def run_pipeline(output_dir):
+    """Run the measured-image workflow and save outputs to ``output_dir``."""
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    succeeded = 0
 
-    compteur = 0
-
-    for nom_image in images:
-
-        print(f"\nTEST : {nom_image}")
-
-        chemin = DOSSIER_IMAGES / nom_image
-        image = cv2.imread(str(chemin))
-
+    for image_name, (reference_width_cm, reference_height_cm) in REFERENCES.items():
+        print(f"\nTEST : {image_name}")
+        image_path = DOSSIER_IMAGES / image_name
+        image = cv2.imread(str(image_path))
         if image is None:
-            print("ERREUR : image introuvable")
+            print(f"ERREUR : image introuvable ({image_path})")
             continue
 
         try:
@@ -53,46 +40,62 @@ if __name__ == "__main__":
             rectangles = detect_objects(edges)
             print("Objets détectés :", len(rectangles))
 
-            largeur_cm, hauteur_cm = REFERENCES[nom_image]
-            resultat = measure_objects(
+            result = measure_objects(
                 rectangles,
-                largeur_cm,
-                hauteur_cm,
-                min_size_cm=TAILLE_MIN_CM
+                reference_width_cm,
+                reference_height_cm,
+                min_size_cm=TAILLE_MIN_CM,
             )
+            print(f"Facteur : {result['pixels_per_cm']:.2f} pixels/cm")
 
-            print(f"Facteur : {resultat['pixels_per_cm']:.2f} pixels/cm")
-
-            for objet in resultat["objects"]:
-                nom = " (référence)" if objet["is_reference"] else ""
+            for obj in result["objects"]:
+                reference_label = " (référence)" if obj["is_reference"] else ""
                 print(
-                    f"  Objet {objet['index']}{nom} : "
-                    f"{objet['length_cm']} x {objet['width_cm']} cm "
-                    f"({objet['length_mm']} x {objet['width_mm']} mm) "
-                    f"± {objet['error_cm']} cm"
+                    f"  Objet {obj['index']}{reference_label} : "
+                    f"{obj['length_cm']} x {obj['width_cm']} cm "
+                    f"({obj['length_mm']} x {obj['width_mm']} mm) "
+                    f"± {obj['error_cm']} cm"
                 )
-                if objet["is_round"]:
-                    print(f"    Diamètre : {objet['diameter_cm']} cm")
+                if obj["is_round"]:
+                    print(f"    Diamètre : {obj['diameter_cm']} cm")
 
-            for avertissement in resultat["warnings"]:
-                print("  ATTENTION :", avertissement)
+            for warning in result["warnings"]:
+                print("  ATTENTION :", warning)
 
-            nom = Path(nom_image).stem
+            stem = Path(image_name).stem
+            csv_path = output_dir / f"{stem}_mesures.csv"
+            image_output = output_dir / f"{stem}_mesures.png"
+            save_results_csv(result, str(csv_path))
+            if not cv2.imwrite(str(image_output), draw_measurements(image, result)):
+                raise RuntimeError(f"Sauvegarde impossible : {image_output}")
 
-            save_results_csv(resultat, str(DOSSIER_MESURES / f"{nom}_mesures.csv"))
+            print("Image annotée créée :", image_output.name)
+            succeeded += 1
+        except (ValueError, TypeError, cv2.error, RuntimeError) as error:
+            print(f"ERREUR pendant le traitement ({image_name}) : {error}")
 
-            sortie = DOSSIER_MESURES / f"{nom}_mesures.png"
+    print(f"\nRésultat : {succeeded}/{len(REFERENCES)} images traitées.")
+    return succeeded
 
-            if not cv2.imwrite(str(sortie), draw_measurements(image, resultat)):
-                raise RuntimeError("Sauvegarde impossible")
 
-            print("Image annotée créée :", sortie.name)
+def test_pipeline_measures_sample_images(tmp_path):
+    assert run_pipeline(tmp_path) == len(REFERENCES)
+    assert len(list(tmp_path.glob("*_mesures.csv"))) == len(REFERENCES)
+    assert len(list(tmp_path.glob("*_mesures.png"))) == len(REFERENCES)
 
-            compteur += 1
 
-        except (ValueError, TypeError, cv2.error, RuntimeError) as e:
-            print("ERREUR pendant le test :", str(e))
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DOSSIER_MESURES,
+        help="Dossier de sortie (défaut : results/mesures).",
+    )
+    args = parser.parse_args()
+    if run_pipeline(args.output_dir) != len(REFERENCES):
+        raise SystemExit(1)
 
-    print("\n------------------------------")
-    print(f"Résultat : {compteur}/{len(images)} tests réussis")
-    print("------------------------------")
+
+if __name__ == "__main__":
+    main()

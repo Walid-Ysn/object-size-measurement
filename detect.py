@@ -1,15 +1,20 @@
 """Détection d'objets à partir d'une image de contours."""
 
+import math
+from numbers import Real
+
 import cv2
 import numpy as np
 
 
 def detect_objects(edges, min_area=100):
-    """Détecte les objets et renvoie leurs rectangles orientés,
-    triés de gauche à droite.
+    """Return external contours as oriented rectangles, left-to-right.
 
-    Chaque rectangle est au format OpenCV :
-    ((centre_x, centre_y), (largeur, hauteur), angle).
+    Rectangles use OpenCV's ``((center_x, center_y), (width, height), angle)``
+    format. The pipeline assumes the leftmost detected object is the reference
+    object. It does not correct perspective, so measurements assume objects
+    share a plane with that reference. ``RETR_EXTERNAL`` can merge or hide
+    nested, overlapping, or background-connected contours.
     """
 
     if not isinstance(edges, np.ndarray):
@@ -21,14 +26,22 @@ def detect_objects(edges, min_area=100):
     if edges.ndim != 2:
         raise ValueError("edges doit être une image en niveaux de gris (2D).")
 
-    if min_area < 0:
-        raise ValueError("min_area doit être positif ou nul.")
+    if edges.dtype != np.uint8:
+        raise TypeError("edges doit utiliser le type uint8.")
+
+    if isinstance(min_area, bool) or not isinstance(min_area, Real):
+        raise TypeError("min_area doit être un nombre positif ou nul.")
+    if not math.isfinite(float(min_area)) or min_area < 0:
+        raise ValueError("min_area doit être un nombre fini, positif ou nul.")
 
     # [Tache 1] Extraction des contours — 1 h
     # Recherche les contours présents dans l'image de bords.
     binary = cv2.threshold(
         edges, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU
     )[1]
+    foreground_pixels = cv2.countNonZero(binary)
+    if foreground_pixels == 0 or foreground_pixels == binary.size:
+        return []
 
     contours, _ = cv2.findContours(
         binary,
