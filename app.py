@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import binascii
 import io
+import json
 import math
 import os
 import tempfile
@@ -24,8 +25,20 @@ SAMPLE_DIR = BASE_DIR / "images_test"
 MAX_SESSIONS = 12
 
 app = Flask(__name__)
-app.config.update(MAX_CONTENT_LENGTH=25 * 1024 * 1024)
+app.config.update(
+    MAX_CONTENT_LENGTH=25 * 1024 * 1024,
+    TEMPLATES_AUTO_RELOAD=True,
+    SEND_FILE_MAX_AGE_DEFAULT=0,
+)
 _SESSIONS: OrderedDict[str, dict] = OrderedDict()
+
+
+@app.after_request
+def disable_local_ui_caching(response):
+    """Keep the local workbench from mixing an old template with new JS bindings."""
+    if request.path == "/" or request.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _finite(value, name: str, *, positive: bool = True):
@@ -224,6 +237,8 @@ def measure():
                 "reference_index": None,
                 "objects": [],
                 "warnings": ["No objects were detected. Check image contrast or reduce min_area."],
+                "ambiguous_reference": False,
+                "pipeline": ["preprocess", "detect_objects", "compute_scale", "measure"],
                 "detected_count": 0,
                 "detected_objects": [],
                 "previews": {
@@ -240,6 +255,11 @@ def measure():
             min_size_cm=min_size,
             reference_index=reference_index,
         )
+        if reference_index is None and len(rectangles) > 1:
+            result["warnings"].insert(
+                0,
+                "Multiple objects detected: confirm the reference box before trusting the measurements.",
+            )
         annotated = draw_measurements(image, result)
 
         session_id = str(uuid.uuid4())
@@ -253,6 +273,8 @@ def measure():
             "reference_index": result["reference_index"],
             "objects": serialized,
             "warnings": result["warnings"],
+            "ambiguous_reference": reference_index is None and len(rectangles) > 1,
+            "pipeline": ["preprocess", "detect_objects", "compute_scale", "measure"],
             "detected_count": len(rectangles),
             "detected_objects": [_serialize_rectangle(rectangle) for rectangle in rectangles],
             "previews": {
@@ -328,6 +350,37 @@ def export_csv(session_id: str):
         except FileNotFoundError:
             pass
         return jsonify({"error": str(error)}), 500
+
+
+@app.route("/api/export/json/<session_id>")
+def export_json(session_id: str):
+    state = _SESSIONS.get(session_id)
+    if state is None:
+        return jsonify({"error": "Session expired. Run measurement again."}), 404
+
+    result = state["result"]
+    if result is None:
+        payload = {
+            "pixels_per_cm": None,
+            "reference_index": None,
+            "objects": [],
+            "warnings": ["No objects were detected."],
+        }
+    else:
+        payload = {
+            "pixels_per_cm": result["pixels_per_cm"],
+            "reference_index": result["reference_index"],
+            "objects": [_serialize_object(obj) for obj in result["objects"]],
+            "warnings": result["warnings"],
+        }
+
+    buffer = io.BytesIO(json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"))
+    return send_file(
+        buffer,
+        mimetype="application/json",
+        as_attachment=True,
+        download_name="Object-SM_measurements.json",
+    )
 
 
 if __name__ == "__main__":

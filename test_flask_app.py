@@ -27,8 +27,19 @@ def test_workbench_loads_without_login(client):
     response = client.get("/")
 
     assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
     assert b"Object-SM" in response.data
     assert b"Camera" in response.data
+    assert b"Switch to dark mode" in response.data
+    assert b'id="themeToggle"' in response.data
+    assert b">Annotated<" in response.data
+    assert b">Edges<" in response.data
+    assert b">Original<" in response.data
+    assert b"Measure objects" in response.data
+    assert b"20261225-6" in response.data
+    assert b'id="measureHint"' in response.data
+    assert b'id="runState"' in response.data
+    assert b'id="calibrationSummary"' in response.data
     assert b"Export CSV" in response.data
 
 
@@ -58,6 +69,8 @@ def test_measure_sample_success(client):
     assert data["pixels_per_cm"] > 0
     assert data["detected_count"] >= 1
     assert data["objects"]
+    assert data["pipeline"] == ["preprocess", "detect_objects", "compute_scale", "measure"]
+    assert data["objects"][0]["length_cm"] >= data["objects"][0]["width_cm"]
     assert data["previews"]["annotated"]
 
 
@@ -149,6 +162,12 @@ def test_image_and_csv_exports(client):
     assert csv_response.status_code == 200
     assert csv_response.mimetype == "text/csv"
     assert b"index,is_reference,length_cm" in csv_response.data
+
+    json_response = client.get(f"/api/export/json/{session_id}")
+    assert json_response.status_code == 200
+    assert json_response.mimetype == "application/json"
+    assert json_response.get_json()["pixels_per_cm"] > 0
+    assert json_response.get_json()["objects"]
 
 
 def test_empty_detection_csv_header_only(client):

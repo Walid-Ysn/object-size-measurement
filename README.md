@@ -29,6 +29,10 @@ Always run pytest with the same interpreter:
 ```
  The interface supports bundled samples, diskuploads, phone camera/gallery input, and browser camera capture. It uses the
 existing core modules; no measurement math is duplicated in the web layer.
+The workbench includes a Light / Dark toggle. The choice is stored in
+`localStorage` under `object-sm-theme`; a first visit follows the browser's
+system preference. Camera capture requires `localhost` or HTTPS and a browser
+permission grant.
 
 ### Web endpoints
 
@@ -38,6 +42,7 @@ existing core modules; no measurement math is duplicated in the web layer.
 - `POST /api/measure` — measure a multipart upload, JSON base64 image, or bundled sample.
 - `GET /api/preview/<session_id>/<stage>` — original, edge, or annotated preview.
 - `GET /api/export/image/<session_id>` — download the annotated PNG.
+- `GET /api/export/json/<session_id>` — download a JSON measurement payload with scale, reference index, objects, and warnings.
 - `GET /api/export/csv/<session_id>` — download CSV measurements.
 
 `POST /api/measure` accepts `reference_width_cm` and optional

@@ -1,30 +1,33 @@
 <!doctype html>
-<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="action">
+<html lang="en" data-type="software" data-site-kind="software" data-radius="soft" data-buttons="solid" data-motion="quiet">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f4f0">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="theme-color" content="#0F172A">
-  <title>Object-SM — Object Measurement Workbench</title>
-  <meta name="description" content="Calibrate and measure objects from photographs.">
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+  <title>Object-SM — Reference-based measurement</title>
+  <meta name="description" content="Measure object dimensions from a photograph using a known reference object.">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261225-6') }}">
+  <script defer src="{{ url_for('static', filename='app.js', v='20261225-4') }}"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-workbench">Skip to workbench</a>
   <header class="topbar">
     <div class="brand-block">
-      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><i></i></span>
       <div>
         <h1>Object-SM</h1>
-        <p>Measurement workbench</p>
+        <p>Reference-based measurement</p>
       </div>
     </div>
+    <div class="topbar-project">Subject 12 <span>2D image inspection</span></div>
     <div class="status-strip" aria-label="Measurement status">
-      <div><span>Scale</span><strong id="scaleReadout">— px/cm</strong></div>
-      <div><span>Objects</span><strong id="objectCount">—</strong></div>
+      <div class="telemetry"><span>Scale</span><strong id="scaleReadout">— px/cm</strong></div>
+      <div class="telemetry"><span>Detections</span><strong id="objectCount">—</strong></div>
+      <div class="telemetry"><span>Run</span><strong id="runState">Awaiting input</strong></div>
       <button id="loadSampleBtn" class="button button-secondary" type="button">Load sample</button>
+      <button id="themeToggle" class="icon-button theme-toggle" type="button" aria-pressed="false" title="Switch color theme">Switch to dark mode</button>
       <button id="resetBtn" class="icon-button" type="button" title="Reset workbench" aria-label="Reset workbench">Clear</button>
     </div>
   </header>
@@ -33,8 +36,8 @@
     <aside class="input-rail" aria-label="Image and calibration controls">
       <section class="panel source-panel">
         <div class="panel-heading">
-          <h2>Source</h2>
-          <span id="sourceStatus" class="status-dot">No image</span>
+          <div><p class="eyebrow">01 / Source</p><h2>Image input</h2></div>
+          <span id="sourceStatus" class="status-dot" aria-live="polite">Awaiting image</span>
         </div>
         <div class="source-tabs" role="tablist" aria-label="Image source">
           <button class="source-tab active" type="button" role="tab" aria-selected="true" data-source="file">File</button>
@@ -45,9 +48,11 @@
         <div class="source-view active" data-view="file">
           <label id="dropZone" class="drop-zone" for="fileInput">
             <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif">
-            <strong>Drop an image here</strong>
-            <span>or choose a file</span>
+            <span class="drop-mark" aria-hidden="true"></span>
+            <strong>Drop image or choose file</strong>
+            <span>JPEG, PNG, or WebP</span>
           </label>
+          <label class="select-label" for="sampleSelect">Bundled sample</label>
           <select id="sampleSelect" class="select" aria-label="Bundled sample image">
             <option value="">Choose sample image</option>
           </select>
@@ -60,12 +65,13 @@
             <button id="startCameraBtn" class="button button-secondary" type="button">Start camera</button>
             <button id="captureBtn" class="button button-primary" type="button" disabled>Capture frame</button>
           </div>
-          <p id="cameraStatus" class="field-help">Use a laptop or external camera.</p>
+          <p id="cameraStatus" class="field-help" aria-live="polite">Use a laptop or external camera.</p>
         </div>
 
         <div class="source-view" data-view="phone">
           <label class="phone-input" for="phoneInput">
             <input id="phoneInput" type="file" accept="image/*" capture="environment">
+            <span class="drop-mark" aria-hidden="true"></span>
             <strong>Take or choose a photo</strong>
             <span>Phone camera or gallery</span>
           </label>
@@ -74,16 +80,18 @@
       </section>
 
       <section class="panel calibration-panel">
-        <div class="panel-heading"><h2>Calibration</h2></div>
+        <div class="panel-heading">
+          <div><p class="eyebrow">02 / Calibration</p><h2>Reference dimensions</h2></div>
+        </div>
         <div class="field-grid">
           <label class="field">
             <span>Reference width <b>cm</b></span>
-            <input id="referenceWidth" type="number" step="0.001" min="0.001" value="2.5" inputmode="decimal">
+            <input id="referenceWidth" type="number" step="0.001" min="0.001" placeholder="Required" inputmode="decimal" aria-describedby="calibrationSummary">
             <small id="referenceWidthError"></small>
           </label>
           <label class="field">
             <span>Reference height <b>cm</b></span>
-            <input id="referenceHeight" type="number" step="0.001" min="0.001" placeholder="Optional" inputmode="decimal">
+            <input id="referenceHeight" type="number" step="0.001" min="0.001" placeholder="Optional" inputmode="decimal" aria-describedby="calibrationSummary">
           </label>
           <label class="field">
             <span>Minimum size <b>cm</b></span>
@@ -96,26 +104,49 @@
           <label class="field field-wide">
             <span>Reference object</span>
             <select id="referenceIndex" class="select" disabled>
-              <option value="">Leftmost detected object</option>
+              <option value="">Leftmost detected box</option>
             </select>
           </label>
         </div>
+        <div class="ground-truth-state"><span id="groundTruthMark" class="state-mark"></span><span id="groundTruthState">Ground truth required for scale</span></div>
+        <p id="calibrationSummary" class="calibration-summary">Reference width required · height optional</p>
+        <p class="calibration-help">Width is required. Add height only for a rectangular reference.</p>
         <button id="measureBtn" class="button button-primary measure-button" type="button" disabled>Measure objects</button>
+        <p id="measureHint" class="measure-hint">Load an image or sample to enable measurement</p>
+      </section>
+
+      <section class="panel pipeline-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">Pipeline</p><h2>Verification rail</h2></div>
+        </div>
+        <div class="pipeline-list" aria-label="OpenCV pipeline stages">
+          <div class="pipeline-step" data-pipeline="preprocess"><span>01</span><div><strong>preprocess</strong><small>edge map</small></div></div>
+          <div class="pipeline-step" data-pipeline="detect"><span>02</span><div><strong>detect_objects</strong><small>external contours</small></div></div>
+          <div class="pipeline-step" data-pipeline="scale"><span>03</span><div><strong>compute_scale</strong><small>pixels per cm</small></div></div>
+          <div class="pipeline-step" data-pipeline="measure"><span>04</span><div><strong>measure</strong><small>length × width</small></div></div>
+        </div>
+        <p class="footnote">Reference defaults to the leftmost detected box. Confirm it when more than one object is present.</p>
       </section>
     </aside>
 
-    <section class="canvas-panel" aria-label="Image preview">
+    <section class="canvas-panel" aria-label="Image inspection">
       <div class="canvas-toolbar">
-        <div class="segmented" role="tablist" aria-label="Preview mode">
-          <button class="active" type="button" role="tab" aria-selected="true" data-stage="annotated">Annotated</button>
-          <button type="button" role="tab" aria-selected="false" data-stage="edges">Edges</button>
-          <button type="button" role="tab" aria-selected="false" data-stage="original">Original</button>
+        <div>
+          <p class="eyebrow">Inspection surface</p>
+          <h2 id="stageReadout">Stage 04 / measured overlay</h2>
         </div>
-        <div class="zoom-controls">
-          <button id="zoomOut" class="icon-button square" type="button" aria-label="Zoom out">−</button>
-          <span id="zoomReadout">100%</span>
-          <button id="zoomIn" class="icon-button square" type="button" aria-label="Zoom in">+</button>
-          <button id="zoomReset" class="icon-button" type="button">Reset</button>
+        <div class="canvas-tools">
+          <div class="segmented" role="tablist" aria-label="Preview mode">
+            <button class="active" type="button" role="tab" aria-selected="true" data-stage="annotated">Annotated</button>
+            <button type="button" role="tab" aria-selected="false" data-stage="edges">Edges</button>
+            <button type="button" role="tab" aria-selected="false" data-stage="original">Original</button>
+          </div>
+          <div class="zoom-controls">
+            <button id="zoomOut" class="icon-button square" type="button" aria-label="Zoom out">−</button>
+            <span id="zoomReadout">100%</span>
+            <button id="zoomIn" class="icon-button square" type="button" aria-label="Zoom in">+</button>
+            <button id="zoomReset" class="icon-button" type="button" title="Reset zoom" aria-label="Reset zoom">Reset</button>
+          </div>
         </div>
       </div>
 
@@ -132,23 +163,33 @@
       </div>
 
       <div class="nuance-strip">
-        <span>Reference by leftmost default</span>
-        <span>Coplanar objects only</span>
         <span>External contours</span>
+        <span>minAreaRect overlays</span>
+        <span>Same plane assumed</span>
+        <span id="canvasState">No run</span>
       </div>
     </section>
 
     <aside class="results-panel" aria-label="Measurement results">
       <section class="panel warning-panel">
-        <div class="panel-heading"><h2>Check</h2></div>
-        <div id="warningList" class="warning-list">
-          <p>No run yet.</p>
+        <div class="panel-heading">
+          <div><p class="eyebrow">Review</p><h2>Run status</h2></div>
+          <span id="confidenceState" class="status-dot">Not evaluated</span>
         </div>
+        <div id="warningList" class="warning-list">
+          <p class="state-message neutral">No run yet. Warnings and low-confidence detections will appear here.</p>
+        </div>
+      </section>
+
+      <section class="panel scale-panel">
+        <div class="panel-heading"><div><p class="eyebrow">Calibration readout</p><h2>Scale</h2></div></div>
+        <div class="scale-value"><strong id="scaleValue">—</strong><span>px / cm</span></div>
+        <p class="field-help">Computed from the selected reference box and supplied ground truth.</p>
       </section>
 
       <section class="panel table-panel">
         <div class="table-heading">
-          <h2>Measurements</h2>
+          <div><p class="eyebrow">Result</p><h2>Measurements</h2></div>
           <div class="unit-toggle" aria-label="Measurement unit">
             <button class="active" type="button" data-unit="cm">cm</button>
             <button type="button" data-unit="mm">mm</button>
@@ -157,11 +198,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr>
-                <th>Object</th>
-                <th>Length</th>
-                <th>Width</th>
-              </tr>
+              <tr><th>Object</th><th>Length</th><th>Width</th></tr>
             </thead>
             <tbody id="measurementsBody">
               <tr><td colspan="3" class="empty-row">No measurements</td></tr>
@@ -172,6 +209,7 @@
 
       <div class="export-actions">
         <button id="downloadImageBtn" class="button button-primary" type="button" disabled>Download image</button>
+        <button id="exportJsonBtn" class="button button-secondary" type="button" disabled>Export JSON</button>
         <button id="exportCsvBtn" class="button button-secondary" type="button" disabled>Export CSV</button>
       </div>
     </aside>
