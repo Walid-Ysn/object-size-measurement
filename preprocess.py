@@ -65,22 +65,26 @@ def apply_gaussian_blur(gray):
     return blur
 
 
+def apply_bilateral_filter(gray):
+    """Réduit le bruit de texture sans effacer les bords des objets."""
+    return cv2.bilateralFilter(gray, 7, 45, 45)
+
+
 # ==========================================
-# TACHE 4 : DETECTION CANNY CORRIGEE (seuils 50 / 150)
+# TACHE 4 : CANNY FIXE ET ADAPTATIF
 # ==========================================
 
 def detect_edges(blur):
+    """Fusionne Canny fixe et adaptatif pour garder les contours peu contrastés."""
+    if not isinstance(blur, np.ndarray) or blur.dtype != np.uint8 or blur.ndim != 2 or blur.size == 0:
+        raise ValueError("blur doit être une image 2D non vide de type uint8.")
 
-    # Seuils 50 / 150 (avant : 30 / 90).
-    # Avec 30 / 90, les veines du bois du fond étaient détectées comme des bords
-    # et se collaient aux objets (faux objets, comprimé marron mal mesuré).
-    edges = cv2.Canny(
-        blur,
-        50,
-        150
-    )
-
-    return edges
+    fixed = cv2.Canny(blur, 40, 120)
+    median = float(np.median(blur))
+    lower = int(np.clip(0.66 * median, 25, 80))
+    upper = int(np.clip(1.33 * median, max(lower + 25, 70), 220))
+    adaptive = cv2.Canny(blur, lower, upper)
+    return cv2.bitwise_or(fixed, adaptive)
 
 
 # ==========================================
@@ -89,12 +93,10 @@ def detect_edges(blur):
 
 def close_edges(edges):
 
-    # Noyau rectangulaire 5x5 (avant : 3x3).
-    # Avec des seuils Canny plus hauts, les bords des objets ont quelques trous :
-    # un noyau plus grand les referme pour garder des contours complets.
+    # Le noyau 3x3 ferme les petits trous sans relier deux objets voisins.
     kernel = cv2.getStructuringElement(
         cv2.MORPH_RECT,
-        (5, 5)
+        (3, 3)
     )
 
     # Dilatation puis erosion
@@ -117,8 +119,9 @@ def preprocess_steps(image):
     # Etape 1 : Grayscale
     gray = convert_to_grayscale(image)
 
-    # Etape 2 : Gaussian Blur
-    blur = apply_gaussian_blur(gray)
+    # Etape 2 : filtre bilatéral
+    # Le fond texturé et les reflets sont lissés sans étaler les contours utiles.
+    blur = apply_bilateral_filter(gray)
 
     # Etape 3 : Canny
     edges = detect_edges(blur)

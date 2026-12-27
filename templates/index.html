@@ -83,7 +83,20 @@
         <div class="panel-heading">
           <div><p class="eyebrow">02 / Calibration</p><h2>Reference dimensions</h2></div>
         </div>
+        <button id="measureBtn" class="button button-primary measure-button" type="button" disabled aria-describedby="measureHint">Measure objects</button>
+        <p id="measureHint" class="measure-hint">Load an image or sample to enable measurement</p>
         <div class="field-grid">
+          <label class="field field-wide">
+            <span>Known reference</span>
+            <select id="referencePreset" class="select">
+              <option value="custom">Custom dimensions</option>
+              <option value="bank-card">Bank card · 8.56 × 5.398 cm</option>
+              <option value="coin-1-eur">1 euro coin · Ø 2.325 cm</option>
+              <option value="coin-2-eur">2 euro coin · Ø 2.575 cm</option>
+              <option value="coin-50-cent">50 cent coin · Ø 2.425 cm</option>
+              <option value="aruco-5">Printed square marker · 5 × 5 cm</option>
+            </select>
+          </label>
           <label class="field">
             <span>Reference width <b>cm</b></span>
             <input id="referenceWidth" type="number" step="0.001" min="0.001" placeholder="Required" inputmode="decimal" aria-describedby="calibrationSummary">
@@ -104,15 +117,13 @@
           <label class="field field-wide">
             <span>Reference object</span>
             <select id="referenceIndex" class="select" disabled>
-              <option value="">Leftmost detected box</option>
+              <option value="">Choose reference box after detection</option>
             </select>
           </label>
         </div>
         <div class="ground-truth-state"><span id="groundTruthMark" class="state-mark"></span><span id="groundTruthState">Ground truth required for scale</span></div>
-        <p id="calibrationSummary" class="calibration-summary">Reference width required · height optional</p>
-        <p class="calibration-help">Width is required. Add height only for a rectangular reference.</p>
-        <button id="measureBtn" class="button button-primary measure-button" type="button" disabled>Measure objects</button>
-        <p id="measureHint" class="measure-hint">Load an image or sample to enable measurement</p>
+        <p id="calibrationSummary" class="calibration-summary">Select a detected reference box before scaling</p>
+        <p id="referenceGuidance" class="calibration-help">Measure the physical reference with a ruler, or choose a known preset. COCO labels do not contain centimetre ground truth.</p>
       </section>
 
       <section class="panel pipeline-panel">
@@ -125,7 +136,7 @@
           <div class="pipeline-step" data-pipeline="scale"><span>03</span><div><strong>compute_scale</strong><small>pixels per cm</small></div></div>
           <div class="pipeline-step" data-pipeline="measure"><span>04</span><div><strong>measure</strong><small>length × width</small></div></div>
         </div>
-        <p class="footnote">Reference defaults to the leftmost detected box. Confirm it when more than one object is present.</p>
+        <p class="footnote">Run detection, select the physical reference box, then run measurement again.</p>
       </section>
     </aside>
 
@@ -173,11 +184,11 @@
     <aside class="results-panel" aria-label="Measurement results">
       <section class="panel warning-panel">
         <div class="panel-heading">
-          <div><p class="eyebrow">Review</p><h2>Run status</h2></div>
-          <span id="confidenceState" class="status-dot">Not evaluated</span>
+          <div><p class="eyebrow">Contrôle</p><h2>État de l'exécution</h2></div>
+          <span id="confidenceState" class="status-dot">Non évalué</span>
         </div>
         <div id="warningList" class="warning-list">
-          <p class="state-message neutral">No run yet. Warnings and low-confidence detections will appear here.</p>
+          <p class="state-message neutral">Aucune exécution. Les alertes et détections peu fiables apparaîtront ici.</p>
         </div>
       </section>
 

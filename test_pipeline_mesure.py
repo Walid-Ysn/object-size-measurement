@@ -13,7 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DOSSIER_IMAGES = BASE_DIR / "images_test"
 DOSSIER_MESURES = BASE_DIR / "results" / "mesures"
 
-# Known physical dimensions of the leftmost reference object, in centimeters.
+# Known physical dimensions of the selected reference object, in centimeters.
 REFERENCES = {
     "objects.jpg": (2.426, None),
     "objects2.jpg": (2.3, None),
@@ -22,7 +22,7 @@ TAILLE_MIN_CM = 0.5
 
 
 def run_pipeline(output_dir):
-    """Run the measured-image workflow and save outputs to ``output_dir``."""
+    """Exécute le flux de mesure et enregistre les résultats dans ``output_dir``."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     succeeded = 0
@@ -45,6 +45,7 @@ def run_pipeline(output_dir):
                 reference_width_cm,
                 reference_height_cm,
                 min_size_cm=TAILLE_MIN_CM,
+                reference_index=0,
             )
             print(f"Facteur : {result['pixels_per_cm']:.2f} pixels/cm")
 

@@ -16,8 +16,8 @@ import numpy as np
 from flask import Flask, jsonify, render_template, request, send_file
 from PIL import Image, ImageOps
 
-from detect import detect_objects
-from measure import draw_measurements, measure_objects, save_results_csv
+from detect import detect_objects, detect_objects_diagnostics, rank_reference_candidates, validate_reference_box
+from measure import compute_scale, draw_measurements, measure_objects, rectangle_angle_deg, save_results_csv
 from preprocess import preprocess
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -35,21 +35,28 @@ _SESSIONS: OrderedDict[str, dict] = OrderedDict()
 
 @app.after_request
 def disable_local_ui_caching(response):
-    """Keep the local workbench from mixing an old template with new JS bindings."""
+    """Évite d'utiliser un ancien modèle HTML avec les nouveaux scripts JS."""
     if request.path == "/" or request.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store"
     return response
 
 
 def _finite(value, name: str, *, positive: bool = True):
+    names = {
+        "reference_width_cm": "La largeur réelle de référence (cm)",
+        "reference_height_cm": "La hauteur réelle de référence (cm)",
+        "min_size_cm": "La taille minimale (cm)",
+        "min_area": "La surface minimale (px)",
+    }
+    label = names.get(name, name)
     try:
         parsed = float(value)
     except (TypeError, ValueError) as error:
-        raise ValueError(f"{name} must be a number.") from error
+        raise ValueError(f"{label} doit être numérique.") from error
     if not math.isfinite(parsed):
-        raise ValueError(f"{name} must be finite.")
+        raise ValueError(f"{label} doit être une valeur finie.")
     if positive and parsed <= 0:
-        raise ValueError(f"{name} must be strictly positive.")
+        raise ValueError(f"{label} doit être supérieur à zéro.")
     return parsed
 
 
@@ -65,19 +72,20 @@ def _optional_integer(value, name: str):
     try:
         parsed = int(value)
     except (TypeError, ValueError) as error:
-        raise ValueError(f"{name} must be an integer.") from error
+        labels = {"reference_index": "L'indice de la référence"}
+        raise ValueError(f"{labels.get(name, name)} doit être un entier.") from error
     return parsed
 
 
 def _decode_image_bytes(payload: bytes):
     if not payload:
-        raise ValueError("The image is empty.")
+        raise ValueError("Le fichier image est vide.")
     try:
         pil_image = Image.open(io.BytesIO(payload))
         pil_image.load()
         pil_image = ImageOps.exif_transpose(pil_image)
     except Exception as error:
-        raise ValueError("The uploaded file is not a readable image.") from error
+        raise ValueError("Le fichier envoyé ne contient pas une image lisible.") from error
 
     if pil_image.mode == "L":
         image = np.array(pil_image, dtype=np.uint8)
@@ -89,7 +97,7 @@ def _decode_image_bytes(payload: bytes):
         image = cv2.cvtColor(np.array(rgb, dtype=np.uint8), cv2.COLOR_RGB2BGR)
 
     if image is None or image.size == 0:
-        raise ValueError("The decoded image is empty.")
+        raise ValueError("L'image décodée est vide.")
     return image
 
 
@@ -109,18 +117,18 @@ def _decode_request_image():
             try:
                 return _decode_image_bytes(base64.b64decode(image_data, validate=True))
             except binascii.Error as error:
-                raise ValueError("image_base64 is not valid base64.") from error
+                raise ValueError("image_base64 ne contient pas un encodage base64 valide.") from error
 
     sample_name = request.form.get("sample")
     if sample_name:
         return _decode_sample(sample_name)
-    raise ValueError("Choose an image, a sample, or capture a frame first.")
+    raise ValueError("Choisissez une image, un exemple ou capturez une image.")
 
 
 def _decode_sample(sample_name: str):
     allowed = {path.name: path for path in SAMPLE_DIR.glob("*") if path.is_file()}
     if sample_name not in allowed:
-        raise ValueError("Unknown sample image.")
+        raise ValueError("L'image exemple demandée est inconnue.")
     with allowed[sample_name].open("rb") as file:
         return _decode_image_bytes(file.read())
 
@@ -141,7 +149,7 @@ def _form_values():
 
     reference_index = _optional_integer(source.get("reference_index"), "reference_index")
     if reference_index is not None and reference_index < 0:
-        raise ValueError("reference_index must be zero or greater.")
+        raise ValueError("L'indice de la référence doit être supérieur ou égal à zéro.")
 
     return reference_width, reference_height, min_size, min_area, reference_index
 
@@ -152,7 +160,7 @@ def _serialize_rectangle(rectangle):
     return {
         "center": [round(float(center_x), 1), round(float(center_y), 1)],
         "size": [round(float(width), 1), round(float(height), 1)],
-        "angle": round(float(angle), 1),
+        "angle": round(rectangle_angle_deg(rectangle), 1),
         "points": box,
     }
 
@@ -177,7 +185,7 @@ def _serialize_object(obj: dict):
         "rectangle_px": {
             "center": [round(float(center_x), 1), round(float(center_y), 1)],
             "size": [round(float(width), 1), round(float(height), 1)],
-            "angle": round(float(angle), 1),
+            "angle": round(rectangle_angle_deg(rectangle), 1),
             "points": box,
         },
     }
@@ -193,8 +201,44 @@ def _remember_session(session_id: str, state: dict):
 def _encode_png(image: np.ndarray):
     ok, encoded = cv2.imencode(".png", image)
     if not ok:
-        raise RuntimeError("Could not encode preview image.")
+        raise RuntimeError("Impossible d'encoder l'aperçu de l'image.")
     return encoded.tobytes()
+
+
+def _draw_detection_candidates(image, rectangles, diagnostics=None):
+    """Dessine les boîtes Stage 2 avant toute calibration."""
+    output = image.copy()
+    if output.ndim == 2:
+        output = cv2.cvtColor(output, cv2.COLOR_GRAY2BGR)
+    for index, rectangle in enumerate(rectangles):
+        points = cv2.boxPoints(rectangle).astype(np.int32)
+        cv2.drawContours(output, [points], -1, (0, 165, 255), 2)
+        x = int(points[:, 0].min())
+        y = max(int(points[:, 1].min()) - 8, 16)
+        cv2.putText(
+            output,
+            f"BOX {index + 1}",
+            (x, y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (0, 165, 255),
+            2,
+            cv2.LINE_AA,
+        )
+    for candidate in (diagnostics or {}).get("partial_border_candidates", []):
+        x1, y1, x2, y2 = candidate["bbox"]
+        cv2.rectangle(output, (x1, y1), (x2, y2), (0, 70, 230), 2)
+        cv2.putText(
+            output,
+            "PARTIEL · BORD",
+            (x1, max(y1 - 8, 16)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (0, 70, 230),
+            2,
+            cv2.LINE_AA,
+        )
+    return output
 
 
 @app.route("/")
@@ -214,7 +258,7 @@ def samples():
 def sample_preview(filename: str):
     path = SAMPLE_DIR / filename
     if filename not in {item.name for item in SAMPLE_DIR.glob("*.jpg")}:
-        return jsonify({"error": "Unknown sample image."}), 404
+        return jsonify({"error": "L'image exemple demandée est inconnue."}), 404
     return send_file(path, mimetype="image/jpeg", as_attachment=False)
 
 
@@ -225,21 +269,56 @@ def measure():
         reference_width, reference_height, min_size, min_area, reference_index = _form_values()
 
         edges = preprocess(image)
-        rectangles = detect_objects(edges, min_area=min_area)
+        baseline_rectangles = detect_objects(edges, min_area=min_area)
+        detection = detect_objects_diagnostics(
+            edges,
+            min_area=min_area,
+            baseline_rectangles=baseline_rectangles,
+            source_image=image,
+        )
+        rectangles = detection["rectangles"]
+        diagnostics = detection["diagnostics"]
+        reference_candidates = rank_reference_candidates(
+            rectangles, reference_width, reference_height
+        )
 
         if not rectangles:
             session_id = str(uuid.uuid4())
-            state = {"image": image, "edges": edges, "result": None, "annotated": None, "stem": "object-measurement"}
+            state = {
+                "image": image,
+                "edges": edges,
+                "result": None,
+                "annotated": None,
+                "diagnostics": diagnostics,
+                "stem": "object-measurement",
+            }
             _remember_session(session_id, state)
+            warnings = ["Aucun objet exploitable n'a été détecté. Vérifiez le contraste ou réduisez min_area."]
+            if diagnostics["rejected_border"]:
+                warnings.append(f"{diagnostics['rejected_border']} contour(s) touchant le bord ont été rejetés.")
+            if diagnostics["rejected_thin"]:
+                warnings.append(f"{diagnostics['rejected_thin']} contour(s) trop fin(s) ont été rejetés.")
+            if diagnostics["rejected_shape"]:
+                warnings.append(f"{diagnostics['rejected_shape']} contour(s) très allongé(s) et de petite taille ont été rejetés comme détails.")
+            if diagnostics["rejected_area"]:
+                warnings.append(f"{diagnostics['rejected_area']} contour(s) sous min_area ont été rejetés.")
+            if diagnostics["split_contours"]:
+                warnings.append(f"{diagnostics['split_contours']} contour(s) fusionné(s) ont été séparés par watershed.")
+            if diagnostics["partial_border_candidates"]:
+                warnings.append(f"{len(diagnostics['partial_border_candidates'])} objet(s) sombre(s) probable(s) touche(nt) le bord; dimension complète non mesurable.")
             return jsonify({
                 "session_id": session_id,
                 "pixels_per_cm": None,
                 "reference_index": None,
                 "objects": [],
-                "warnings": ["No objects were detected. Check image contrast or reduce min_area."],
+                "warnings": warnings,
                 "ambiguous_reference": False,
-                "pipeline": ["preprocess", "detect_objects", "compute_scale", "measure"],
-                "detected_count": 0,
+                "reference_required": False,
+                "pipeline": ["preprocess", "detect_objects"],
+                "detected_count": diagnostics["accepted_count"],
+                "raw_detected_count": diagnostics["raw_count"],
+                "detection_diagnostics": diagnostics,
+                "reference_candidates": reference_candidates,
                 "detected_objects": [],
                 "previews": {
                     "original": f"/api/preview/{session_id}/original",
@@ -248,22 +327,102 @@ def measure():
                 },
             })
 
+        if reference_index is None:
+            session_id = str(uuid.uuid4())
+            candidate_overlay = _draw_detection_candidates(image, rectangles, diagnostics)
+            state = {
+                "image": image,
+                "edges": edges,
+                "result": None,
+                "annotated": candidate_overlay,
+                "diagnostics": diagnostics,
+                "stem": "object-measurement",
+            }
+            _remember_session(session_id, state)
+            warnings = [
+                "Sélectionnez explicitement la boîte de référence avant de calculer l'échelle.",
+                f"{diagnostics['accepted_count']} boîte(s) candidate(s) disponible(s) dans l'image.",
+            ]
+            if diagnostics["rejected_border"]:
+                warnings.append(f"{diagnostics['rejected_border']} contour(s) touchant le bord ont été rejetés.")
+            if diagnostics["rejected_thin"]:
+                warnings.append(f"{diagnostics['rejected_thin']} contour(s) trop fin(s) ont été rejetés.")
+            if diagnostics["rejected_shape"]:
+                warnings.append(f"{diagnostics['rejected_shape']} contour(s) très allongé(s) et de petite taille ont été rejetés comme détails.")
+            if diagnostics["rejected_area"]:
+                warnings.append(f"{diagnostics['rejected_area']} contour(s) sous min_area ont été rejetés.")
+            if diagnostics["split_contours"]:
+                warnings.append(f"{diagnostics['split_contours']} contour(s) fusionné(s) ont été séparés par watershed.")
+            if diagnostics["partial_border_candidates"]:
+                warnings.append(f"{len(diagnostics['partial_border_candidates'])} objet(s) sombre(s) probable(s) touche(nt) le bord; dimension complète non mesurable.")
+            return jsonify({
+                "session_id": session_id,
+                "pixels_per_cm": None,
+                "reference_index": None,
+                "objects": [],
+                "warnings": warnings,
+                "ambiguous_reference": diagnostics["accepted_count"] > 1,
+                "reference_required": True,
+                "pipeline": ["preprocess", "detect_objects"],
+                "detected_count": diagnostics["accepted_count"],
+                "raw_detected_count": diagnostics["raw_count"],
+                "detected_objects": [_serialize_rectangle(rectangle) for rectangle in rectangles],
+                "detection_diagnostics": diagnostics,
+                "reference_candidates": reference_candidates,
+                "previews": {
+                    "original": f"/api/preview/{session_id}/original",
+                    "edges": f"/api/preview/{session_id}/edges",
+                    "annotated": f"/api/preview/{session_id}/annotated",
+                },
+            })
+
+        if reference_index >= len(rectangles):
+            raise ValueError("L'indice de référence doit désigner une boîte détectée.")
+        reference_ok, reference_message = validate_reference_box(
+            rectangles[reference_index],
+            image.shape,
+            min_area=min_area,
+            reference_width_cm=reference_width,
+            reference_height_cm=reference_height,
+        )
+        if not reference_ok:
+            raise ValueError(reference_message)
+
+        pixels_per_cm = compute_scale(
+            rectangles[reference_index],
+            reference_width,
+            reference_height,
+        )
         result = measure_objects(
             rectangles,
             reference_width,
             reference_height,
             min_size_cm=min_size,
             reference_index=reference_index,
+            calibrated_scale=pixels_per_cm,
         )
-        if reference_index is None and len(rectangles) > 1:
-            result["warnings"].insert(
-                0,
-                "Multiple objects detected: confirm the reference box before trusting the measurements.",
+        result["warnings"].insert(0, "Boîte de référence choisie par l'utilisateur.")
+        for geometry in diagnostics["circular_measurements"]:
+            if geometry["ellipse_axis_ratio"] > 1.10:
+                result["warnings"].append(
+                    "Un contour de pièce est elliptique dans l'image "
+                    f"(axes {geometry['ellipse_axis_ratio']:.2f}:1) : vérifier le plan et la perspective."
+                )
+        if diagnostics["partial_border_candidates"]:
+            result["warnings"].append(
+                f"{len(diagnostics['partial_border_candidates'])} objet(s) sombre(s) probable(s) touche(nt) le bord; dimension complète non mesurable."
             )
         annotated = draw_measurements(image, result)
 
         session_id = str(uuid.uuid4())
-        state = {"image": image, "edges": edges, "result": result, "annotated": annotated, "stem": "object-measurement"}
+        state = {
+            "image": image,
+            "edges": edges,
+            "result": result,
+            "annotated": annotated,
+            "diagnostics": diagnostics,
+            "stem": "object-measurement",
+        }
         _remember_session(session_id, state)
 
         serialized = [_serialize_object(obj) for obj in result["objects"]]
@@ -273,10 +432,15 @@ def measure():
             "reference_index": result["reference_index"],
             "objects": serialized,
             "warnings": result["warnings"],
-            "ambiguous_reference": reference_index is None and len(rectangles) > 1,
+            "ambiguous_reference": False,
+            "reference_required": False,
             "pipeline": ["preprocess", "detect_objects", "compute_scale", "measure"],
             "detected_count": len(rectangles),
+            "raw_detected_count": diagnostics["raw_count"],
             "detected_objects": [_serialize_rectangle(rectangle) for rectangle in rectangles],
+            "detection_diagnostics": diagnostics,
+            "reference_candidates": reference_candidates,
+            "scale_details": result.get("scale_details"),
             "previews": {
                 "original": f"/api/preview/{session_id}/original",
                 "edges": f"/api/preview/{session_id}/edges",
@@ -291,7 +455,7 @@ def measure():
 def preview(session_id: str, stage: str):
     state = _SESSIONS.get(session_id)
     if state is None:
-        return jsonify({"error": "Session expired. Run measurement again."}), 404
+        return jsonify({"error": "La session a expiré. Relancez l'analyse."}), 404
 
     if stage == "original":
         image = state["image"]
@@ -300,7 +464,7 @@ def preview(session_id: str, stage: str):
     elif stage == "annotated" and state["annotated"] is not None:
         image = state["annotated"]
     else:
-        return jsonify({"error": "Preview unavailable."}), 404
+        return jsonify({"error": "Cet aperçu n'est pas disponible."}), 404
 
     return send_file(io.BytesIO(_encode_png(image)), mimetype="image/png", as_attachment=False)
 
@@ -309,14 +473,14 @@ def preview(session_id: str, stage: str):
 def export_image(session_id: str):
     state = _SESSIONS.get(session_id)
     if state is None:
-        return jsonify({"error": "Session expired. Run measurement again."}), 404
+        return jsonify({"error": "La session a expiré. Relancez l'analyse."}), 404
     if state["result"] is None or state["annotated"] is None:
-        return jsonify({"error": "No measured image is available."}), 404
+        return jsonify({"error": "Aucune image mesurée n'est disponible."}), 404
 
     try:
         ok, encoded = cv2.imencode(".png", state["annotated"])
         if not ok:
-            raise RuntimeError("Could not encode annotated image.")
+            raise RuntimeError("Impossible d'encoder l'image annotée.")
         buffer = io.BytesIO(encoded.tobytes())
         buffer.seek(0)
         return send_file(buffer, mimetype="image/png", as_attachment=True, download_name="Object-SM_measured.png")
@@ -328,7 +492,7 @@ def export_image(session_id: str):
 def export_csv(session_id: str):
     state = _SESSIONS.get(session_id)
     if state is None:
-        return jsonify({"error": "Session expired. Run measurement again."}), 404
+        return jsonify({"error": "La session a expiré. Relancez l'analyse."}), 404
     result = state["result"] if state["result"] is not None else {"objects": []}
 
     fd, output_path = tempfile.mkstemp(suffix=".csv")
@@ -356,7 +520,7 @@ def export_csv(session_id: str):
 def export_json(session_id: str):
     state = _SESSIONS.get(session_id)
     if state is None:
-        return jsonify({"error": "Session expired. Run measurement again."}), 404
+        return jsonify({"error": "La session a expiré. Relancez l'analyse."}), 404
 
     result = state["result"]
     if result is None:
@@ -364,12 +528,16 @@ def export_json(session_id: str):
             "pixels_per_cm": None,
             "reference_index": None,
             "objects": [],
-            "warnings": ["No objects were detected."],
+            "scale_details": None,
+            "detection_diagnostics": state.get("diagnostics", {}),
+            "warnings": ["Aucune mesure disponible : sélectionnez une référence puis relancez l'analyse."],
         }
     else:
         payload = {
             "pixels_per_cm": result["pixels_per_cm"],
             "reference_index": result["reference_index"],
+            "scale_details": result.get("scale_details"),
+            "detection_diagnostics": state.get("diagnostics", {}),
             "objects": [_serialize_object(obj) for obj in result["objects"]],
             "warnings": result["warnings"],
         }

@@ -27,7 +27,7 @@ Always run pytest with the same interpreter:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
- The interface supports bundled samples, diskuploads, phone camera/gallery input, and browser camera capture. It uses the
+The interface supports bundled samples, disk uploads, phone camera/gallery input, and browser camera capture. It uses the
 existing core modules; no measurement math is duplicated in the web layer.
 The workbench includes a Light / Dark toggle. The choice is stored in
 `localStorage` under `object-sm-theme`; a first visit follows the browser's
@@ -74,6 +74,7 @@ object-size-measurement/
 ├── results/                     # Generated CLI images and CSVs
 ├── preprocess.py                # Grayscale, blur, Canny, morphological close
 ├── detect.py                    # Contours and oriented rectangles
+├── evaluate_coco.py             # Audit COCO et benchmark IoU optionnel
 ├── measure.py                   # Scale, dimensions, annotation, CSV export
 ├── app.py                       # Flask API and web app entrypoint
 ├── templates/index.html         # Object-SM workbench markup
@@ -82,6 +83,7 @@ object-size-measurement/
 ├── test_images.py               # Sample-image checks and CLI
 ├── test_final.py                # Preprocessing checks/comparison and CLI
 ├── test_detect.py               # Detection unit tests
+├── test_dataset_eval.py         # Parsing COCO et sanity checks des crops
 ├── test_measure.py              # Measurement and integration unit tests
 ├── test_pipeline_mesure.py      # End-to-end test and CLI
 ├── test_flask_app.py            # Flask routes and image/export tests
@@ -130,8 +132,9 @@ OpenCV `minAreaRect` tuple:
 ((center_x, center_y), (width, height), angle)
 ```
 
-Results are sorted by center x. The measurement workflow treats the leftmost
-rectangle as the reference object. `RETR_EXTERNAL` may combine or omit nested,
+Results are sorted by center x. Detection does not choose the physical
+reference: the workbench shows the candidates and requires an explicit box
+selection before calibration. `RETR_EXTERNAL` may combine or omit nested,
 overlapping, or background-connected shapes; segmentation quality therefore
 depends on the photograph and preprocessing. Uniform black or white edge maps
 produce no detections, as they do not contain separable edge information.
@@ -158,18 +161,19 @@ from measure import (
     measure_objects,
 )
 
-reference_index = find_reference_object(rectangles)
 px_per_cm = compute_pixels_per_cm(ref_box, reference_width_cm,
                                   reference_height_cm=None)
 dimensions = measure_object(box, px_per_cm)
 result = measure_objects(rectangles, reference_width_cm,
                          reference_height_cm=None, min_size_cm=None,
-                         reference_index=None)
+                         reference_index=reference_index)
 ```
 
-For GUI selection, `measure_objects` also accepts `reference_index`, a
-zero-based position in the input `rectangles` list. If omitted, the leftmost
-rectangle is used. The chosen reference is never removed by `min_size_cm`;
+For GUI selection, `measure_objects` accepts `reference_index`, a zero-based
+position in the input `rectangles` list. The Flask workbench always sends this
+index after the user confirms the candidate. Omitting it raises an error; the
+old behavior is available only with `allow_legacy_leftmost=True` for a legacy
+script that explicitly opts in. The chosen reference is never removed by `min_size_cm`;
 `result["reference_index"]` points to its position in the filtered output
 `objects` list.
 
@@ -180,8 +184,8 @@ rectangle is used. The chosen reference is never removed by `min_size_cm`;
 - `objects`: dictionaries containing `length_cm`, `width_cm`, millimeter
   values, center, angle, round/diameter details, error estimate, and rectangle;
 - `warnings`: non-fatal notes, including when only the reference was found,
-  when the reference is not square/round and lacks a height, or when small
-  detections are ignored.
+  when the reference is not square/round and lacks a height, when the two
+  scale axes are anisotropic, or when small detections are ignored.
 
 Missing rectangles, malformed boxes, rectangles with zero/negative sides, and
 nonpositive or nonfinite reference sizes raise descriptive `TypeError` or
@@ -192,11 +196,11 @@ false. `save_results_csv(result, path)` exports measurement rows, writes a
 header for an empty list, and creates the requested parent directory only when
 called. Invalid inputs and write failures are raised to the caller.
 
-The scale is a single pixels-per-centimeter value. No perspective correction
-is applied, so the reference and measured objects should be on the same plane
-and viewed at similar depth/orientation relative to the camera. The default
-reference-selection rule is the leftmost detected object; callers should
-confirm this is appropriate for their images.
+The scale is a single pixels-per-centimeter value, with both calibration axes
+available in `scale_details`. No perspective correction is applied, so the
+reference and measured objects should be on the same plane and viewed at
+similar depth/orientation relative to the camera. A rectangular reference
+requires both real dimensions; a divergent axis ratio produces a warning.
 
 ## Run and test
 
@@ -229,6 +233,7 @@ result = measure_objects(
     rectangles,
     reference_width_cm=known_reference_width_cm,
     reference_height_cm=known_reference_height_cm,
+    reference_index=selected_reference_index,
 )
 annotated = draw_measurements(image, result)
 ```
@@ -237,3 +242,100 @@ A GUI should surface exceptions for invalid input/reference dimensions and
 display any entries in `result["warnings"]`. It must obtain the physical
 reference size from the user or a configured profile; the CLI's sample sizes
 are specific to its test images.
+
+## Audit du dataset COCO et garde de référence
+
+Les deux jeux sont isolés sous `data/`. `data/money_rec_v7/` contient les
+splits COCO (27 images/53 boîtes train, 12/24 valid, `money` à zéro).
+`data/dataset_objets_2d/` contient 23 fichiers, 14 MD5 uniques et 9 doublons,
+avec `dataset_mesures.json`. Les dimensions physiques y sont nulles. Le
+script `evaluate_workspace_dataset.py` valide l'archive et les MD5, puis
+exécute le prétraitement et la détection sur chaque image unique. Il rapporte
+les comptes en pixels et ne calcule pas d'erreur en centimètres.
+
+```powershell
+python evaluate_workspace_dataset.py
+```
+
+Le fichier `money_rec.v7i.coco.zip` est traité comme un jeu d'évaluation
+optionnel. Il contient des annotations `coin` et `ruler`, mais aucune dimension
+physique en centimètres. Il peut donc mesurer la qualité des recadrages, les
+boîtes manquées et les cas de reflet ou d'occlusion, mais il ne peut pas
+remplacer une vérité terrain calibrée pour la MAE en cm.
+
+Le script `evaluate_coco.py` lit directement l'archive, sans extraction et sans
+écriture par défaut :
+
+```powershell
+python evaluate_coco.py data/money_rec_v7/money_rec.v7i.coco.zip
+python evaluate_coco.py data/money_rec_v7/money_rec.v7i.coco.zip --run-detection
+python evaluate_targeted_case.py data/targeted_cases/lighter-wallet-source.png --reference-index 2 --reference-diameter-cm 2.575
+```
+
+Le rapport donne, pour `train` et `valid`, les comptes d'images et
+d'annotations, les classes vides, les images sans annotation, les doublons de
+nom ou de contenu, la validité des recadrages `coin`/`ruler`, puis, sur demande,
+un rappel IoU à 0,50 du détecteur OpenCV sur image entière et dans un crop
+centré sur chaque annotation (marge de 15 %). Le crop COCO sert uniquement au
+benchmark ROI et constitue une aide avec vérité terrain connue; ce n'est pas
+une détection aveugle en production. Les résultats ne sont pas une précision
+dimensionnelle en cm.
+
+La photo fournie avec le cas lighter/portefeuille est copiée dans
+`data/targeted_cases/lighter-wallet-source.png` et ignorée par Git. Le rapport
+rejette son logo comme candidat, retrouve la région sombre locale et la signale
+partielle parce qu'elle touche le bord; il ne calcule pas la longueur complète
+de cet objet.
+
+La réponse Stage 2 expose `reference_candidates`, triés par compatibilité
+d'aspect avec les dimensions saisies. Le score sert à ordonner la vérification,
+pas à afficher une probabilité; aucune boîte n'est choisie sans action explicite.
+Dans le chemin de diagnostic, les contours presque circulaires utilisent la
+moyenne géométrique des axes de `fitEllipse` (`minEnclosingCircle` en repli).
+Le rapport entre axes reste dans les diagnostics et déclenche un avertissement
+si la pièce est elliptique dans l'image. Les fragments petits et allongés sont
+comptés comme rejets de forme. Si un tel fragment se trouve dans une région
+sombre plus grande qui touche le bord, cette région est signalée partielle et
+ses dimensions sont exclues.
+
+Stage 2 expose aussi une garde assistive, sans modifier la fonction historique :
+
+```python
+from detect import detect_objects_with_reference_gate
+
+gate = detect_objects_with_reference_gate(edges, reference_roi=(x, y, w, h))
+rectangles = gate["rectangles"]
+reference_index = gate["reference_index"]
+```
+
+La ROI est comparée aux boîtes `minAreaRect` par IoU. Si l'IoU est trop faible,
+si deux candidats sont trop proches, ou si aucune ROI n'est fournie, la
+sélection est bloquée et renvoie `reference_index=None`. Il n'y a donc pas de
+scale silencieux calculé sur une boîte choisie par sa position.
+Le chemin historique `preprocess -> detect_objects -> compute_scale -> measure`
+reste disponible pour les modules existants.
+
+### Audit des risques
+
+- Les chemins sont ancrés dans `Path(__file__).resolve().parent` pour le code
+  principal ; le dataset COCO reste un argument externe et n'est pas supposé
+  être présent dans le dépôt.
+- Les classes COCO doivent être comptées avant toute conclusion : une classe
+  déclarée mais vide ne fournit aucune preuve de détection.
+- Les boîtes COCO peuvent sortir des limites de l'image, être dégénérées ou
+  viser une image illisible ; le script les compte comme recadrages invalides.
+- `compute_pixels_per_cm` refuse les dimensions nulles, négatives ou non finies.
+  L'ordre longueur/largeur est normalisé par `rectangle_size_px`, mais l'angle
+  OpenCV reste une convention de `minAreaRect`.
+- `RETR_EXTERNAL` peut fusionner des objets qui se touchent ou rater des objets
+  imbriqués. Le rappel IoU doit donc être lu comme une mesure de la segmentation
+  et non comme une vérité sur la géométrie.
+- Les notebooks `membre1_preprocess.ipynb`, `membre2_detection.ipynb` et
+  `membre3_mesure.ipynb` sont déjà présents avec cellules de visualisation ;
+  `membre2_reference_gate.ipynb` montre en plus le choix ROI et les cas
+  bloqués.
+- Membre 4 affiche maintenant les boîtes après Stage 2 et demande une
+  confirmation avant Stage 3.
+
+Les mesures de vérification, limites connues et commandes exécutées sont
+consignées dans [VERIFICATION.md](VERIFICATION.md).

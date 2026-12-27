@@ -5,7 +5,8 @@ des rectangles orientés OpenCV ((centre_x, centre_y), (largeur, hauteur), angle
 triés de gauche à droite.
 
 L'objet de référence (taille réelle connue, par ex. une pièce ou un carré
-de 2,5 cm) doit être l'objet le plus à gauche de la photo.
+de 2,5 cm) doit être sélectionné explicitement par l'interface. La sélection
+« objet le plus à gauche » reste uniquement pour les appels historiques directs.
 """
 
 import csv
@@ -62,14 +63,23 @@ def _check_rectangles(rectangles):
 
 
 def _check_positive(value, name):
+    labels = {
+        "reference_width_cm": "la largeur réelle de référence",
+        "reference_height_cm": "la hauteur réelle de référence",
+        "pixels_per_cm": "l'échelle en pixels par cm",
+        "min_size_cm": "la taille minimale en cm",
+        "anisotropy_tolerance": "la tolérance d'anisotropie",
+        "calibrated_scale": "l'échelle calculée",
+    }
+    label = labels.get(name, name)
     if isinstance(value, bool) or not isinstance(value, Real):
-        raise TypeError(f"{name} doit être un nombre.")
+        raise TypeError(f"{label} doit être un nombre.")
     try:
         finite = math.isfinite(float(value))
     except OverflowError:
         finite = False
     if not finite or value <= 0:
-        raise ValueError(f"{name} doit être un nombre fini strictement positif.")
+        raise ValueError(f"{label} doit être un nombre fini strictement positif.")
 
 
 def rectangle_size_px(rectangle):
@@ -77,6 +87,18 @@ def rectangle_size_px(rectangle):
     _check_rectangle(rectangle)
     (_, _), (w, h), _ = rectangle
     return float(max(w, h)), float(min(w, h))
+
+
+def rectangle_angle_deg(rectangle):
+    """Renvoie l'angle du grand côté dans une convention stable [-90, 90)."""
+    _check_rectangle(rectangle)
+    (_, _), (w, h), angle = rectangle
+    normalized = float(angle) + (90.0 if w < h else 0.0)
+    while normalized >= 90.0:
+        normalized -= 180.0
+    while normalized < -90.0:
+        normalized += 180.0
+    return normalized
 
 
 # ---------------------------------------------------------------------------
@@ -106,21 +128,64 @@ def compute_pixels_per_cm(reference_rectangle, reference_width_cm, reference_hei
     - Référence rectangulaire (ex : carte bancaire 8,56 x 5,398 cm) : on donne
       les deux dimensions et on fait la moyenne des deux côtés (plus précis).
     """
+    return compute_scale_details(
+        reference_rectangle,
+        reference_width_cm,
+        reference_height_cm,
+    )["pixels_per_cm"]
+
+
+def compute_scale_details(
+    reference_rectangle,
+    reference_width_cm,
+    reference_height_cm=None,
+    *,
+    anisotropy_tolerance=0.08,
+):
+    """Calcule l'échelle et expose les deux axes de calibration.
+
+    Une boîte rectangulaire ne peut pas être calibrée avec une seule dimension
+    réelle : le calcul est bloqué au lieu de produire une échelle plausible.
+    Pour une référence carrée ou ronde, la largeur seule reste suffisante.
+    """
     _check_positive(reference_width_cm, "reference_width_cm")
+    _check_positive(anisotropy_tolerance, "anisotropy_tolerance")
     length_px, width_px = rectangle_size_px(reference_rectangle)
 
     if reference_height_cm is None:
-        return length_px / reference_width_cm
+        if not is_round(reference_rectangle):
+            raise ValueError(
+                "Une référence rectangulaire nécessite sa hauteur réelle en cm."
+            )
+        px_per_length = length_px / float(reference_width_cm)
+        px_per_width = width_px / float(reference_width_cm)
+    else:
+        _check_positive(reference_height_cm, "reference_height_cm")
+        real_length = max(float(reference_width_cm), float(reference_height_cm))
+        real_width = min(float(reference_width_cm), float(reference_height_cm))
+        px_per_length = length_px / real_length
+        px_per_width = width_px / real_width
 
-    _check_positive(reference_height_cm, "reference_height_cm")
-    real_length = max(reference_width_cm, reference_height_cm)
-    real_width = min(reference_width_cm, reference_height_cm)
-    return (length_px / real_length + width_px / real_width) / 2
+    pixels_per_cm = (px_per_length + px_per_width) / 2
+    anisotropy_ratio = max(px_per_length, px_per_width) / min(px_per_length, px_per_width)
+    warnings = []
+    if anisotropy_ratio - 1 > float(anisotropy_tolerance):
+        warnings.append(
+            "Les deux axes de la référence donnent une échelle différente "
+            f"({px_per_length:.2f} contre {px_per_width:.2f} px/cm) : vérifier la perspective."
+        )
+    return {
+        "pixels_per_cm": float(pixels_per_cm),
+        "px_per_length_cm": float(px_per_length),
+        "px_per_width_cm": float(px_per_width),
+        "anisotropy_ratio": float(anisotropy_ratio),
+        "warnings": warnings,
+    }
 
 
-def compute_scale(ref_box, ref_size_cm):
-    """Compatibility API: return pixels per centimeter for a reference box."""
-    return compute_pixels_per_cm(ref_box, ref_size_cm)
+def compute_scale(ref_box, ref_size_cm, ref_height_cm=None):
+    """Calcule les pixels par cm à partir d'une boîte de référence validée."""
+    return compute_pixels_per_cm(ref_box, ref_size_cm, ref_height_cm)
 
 
 # ---------------------------------------------------------------------------
@@ -169,30 +234,34 @@ def measure_object(rectangle, pixels_per_cm):
     - error_cm : marge d'erreur (±) due à la précision d'un pixel.
     """
     length_px, width_px = rectangle_size_px(rectangle)
-    length_cm = pixels_to_cm(length_px, pixels_per_cm)
-    width_cm = pixels_to_cm(width_px, pixels_per_cm)
+    length_cm, width_cm = measure(rectangle, pixels_per_cm)
+    length_cm_raw = pixels_to_cm(length_px, pixels_per_cm)
+    width_cm_raw = pixels_to_cm(width_px, pixels_per_cm)
     round_object = is_round(rectangle)
-    diameter_cm = (length_cm + width_cm) / 2 if round_object else None
-    (cx, cy), _, angle = rectangle
+    diameter_cm = (length_cm_raw + width_cm_raw) / 2 if round_object else None
+    (cx, cy), _, _ = rectangle
     return {
         "length_cm": round(length_cm, 2),
         "width_cm": round(width_cm, 2),
-        "length_mm": round(length_cm * 10, 1),
-        "width_mm": round(width_cm * 10, 1),
+        "length_mm": round(length_cm_raw * 10, 1),
+        "width_mm": round(width_cm_raw * 10, 1),
         "is_round": round_object,
         "diameter_cm": round(diameter_cm, 2) if round_object else None,
         "diameter_mm": round(diameter_cm * 10, 1) if round_object else None,
         "error_cm": round(pixels_to_cm(PIXEL_ERROR_PX, pixels_per_cm), 2),
         "center": (round(float(cx), 1), round(float(cy), 1)),
-        "angle": round(float(angle), 1),
+        "angle": round(rectangle_angle_deg(rectangle), 1),
         "rectangle": rectangle,
     }
 
 
 def measure(box, px_per_cm):
     """Compatibility API returning ``(length_cm, width_cm)``."""
-    result = measure_object(box, px_per_cm)
-    return result["length_cm"], result["width_cm"]
+    length_px, width_px = rectangle_size_px(box)
+    return (
+        round(pixels_to_cm(length_px, px_per_cm), 2),
+        round(pixels_to_cm(width_px, px_per_cm), 2),
+    )
 
 
 def measure_objects(
@@ -201,13 +270,21 @@ def measure_objects(
     reference_height_cm=None,
     min_size_cm=None,
     reference_index=None,
+    *,
+    allow_legacy_leftmost=False,
+    calibrated_scale=None,
 ):
     """Fonction principale à appeler après detect_objects().
 
     min_size_cm (optionnel) : les objets dont la largeur réelle est plus petite
     sont considérés comme du bruit (texture du fond, reflets...) et retirés.
-    reference_index (optionnel) : position, à partir de zéro, du rectangle de
-    référence dans la liste d'entrée. Par défaut, le rectangle le plus à gauche.
+    reference_index : position, à partir de zéro, du rectangle de référence
+    dans la liste d'entrée. Il est obligatoire pour éviter une calibration
+    silencieuse sur un objet arbitraire.
+    allow_legacy_leftmost : garde de compatibilité explicite pour les anciens
+    scripts qui ne peuvent pas encore transmettre l'indice.
+    calibrated_scale : échelle déjà calculée par compute_scale dans l'interface.
+    Elle est vérifiée contre les dimensions de la boîte avant d'être utilisée.
 
     reference_index est la position de la référence dans la liste retournée
     après filtrage, tandis que l'argument optionnel est une position d'entrée.
@@ -228,23 +305,31 @@ def measure_objects(
     """
     _check_rectangles(rectangles)
     if reference_index is None:
+        if not isinstance(allow_legacy_leftmost, bool):
+            raise TypeError("L'option de compatibilité doit être un booléen.")
+        if not allow_legacy_leftmost:
+            raise ValueError(
+                "Choisissez explicitement la boîte de référence."
+            )
         reference_index = find_reference_object(rectangles)
     elif isinstance(reference_index, bool) or not isinstance(reference_index, Integral):
-        raise TypeError("reference_index doit être un entier.")
+        raise TypeError("L'indice de référence doit être un entier.")
     elif not 0 <= reference_index < len(rectangles):
-        raise ValueError("reference_index doit désigner un rectangle de la liste.")
+        raise ValueError("L'indice de référence doit désigner une boîte de la liste.")
     else:
         reference_index = int(reference_index)
 
     reference = rectangles[reference_index]
-    pixels_per_cm = compute_pixels_per_cm(reference, reference_width_cm, reference_height_cm)
+    scale_details = compute_scale_details(reference, reference_width_cm, reference_height_cm)
+    if calibrated_scale is None:
+        pixels_per_cm = scale_details["pixels_per_cm"]
+    else:
+        _check_positive(calibrated_scale, "calibrated_scale")
+        pixels_per_cm = float(calibrated_scale)
+    if not math.isclose(pixels_per_cm, scale_details["pixels_per_cm"], rel_tol=1e-9, abs_tol=1e-9):
+        raise ValueError("L'échelle transmise ne correspond pas aux dimensions de la référence.")
 
-    warnings = []
-    if reference_height_cm is None and not is_round(reference):
-        warnings.append(
-            "La référence n'est ni ronde ni carrée : donnez aussi reference_height_cm "
-            "pour une mesure correcte."
-        )
+    warnings = list(scale_details["warnings"])
 
     if min_size_cm is not None:
         _check_positive(min_size_cm, "min_size_cm")
@@ -278,6 +363,11 @@ def measure_objects(
 
     return {
         "pixels_per_cm": round(pixels_per_cm, 4),
+        "scale_details": {
+            "px_per_length_cm": round(scale_details["px_per_length_cm"], 4),
+            "px_per_width_cm": round(scale_details["px_per_width_cm"], 4),
+            "anisotropy_ratio": round(scale_details["anisotropy_ratio"], 4),
+        },
         "reference_index": reference_index,
         "objects": objects,
         "warnings": warnings,
@@ -295,7 +385,7 @@ CSV_FIELDS = [
 
 
 def save_results_csv(result, path):
-    """Write measurements to CSV, creating the parent directory on demand."""
+    """Écrit les mesures en CSV et crée le dossier parent au besoin."""
     if not isinstance(result, Mapping) or not isinstance(result.get("objects"), list):
         raise ValueError("result doit contenir une liste 'objects'.")
     if any(not isinstance(obj, Mapping) for obj in result["objects"]):

@@ -22,6 +22,7 @@ const state = {
   lastFileSignature: null,
   pendingWarnings: [],
   theme: "light",
+  preset: "custom",
 };
 
 const els = {};
@@ -41,7 +42,7 @@ function toast(message) {
 function reportUiError(message, error = null) {
   const detail = error?.message ? `${message} ${error.message}` : message;
   console.error(detail, error || "");
-  toast(detail);
+  toast(message);
 }
 
 function applyTheme(theme = null, persist = false) {
@@ -50,7 +51,7 @@ function applyTheme(theme = null, persist = false) {
     try {
       selected = window.localStorage.getItem("object-sm-theme");
     } catch (error) {
-      console.warn("Theme preference could not be read.", error);
+      console.warn("Impossible de lire le thème enregistré.", error);
     }
   }
   if (selected !== "light" && selected !== "dark") {
@@ -64,7 +65,7 @@ function applyTheme(theme = null, persist = false) {
     try {
       window.localStorage.setItem("object-sm-theme", selected);
     } catch (error) {
-      console.warn("Theme preference could not be saved.", error);
+      console.warn("Impossible d'enregistrer le thème choisi.", error);
     }
   }
   if (els.themeToggle) {
@@ -83,8 +84,8 @@ function updateRunState(message) {
 function updateMeasureHint(ready = Boolean(state.blob || state.sample)) {
   if (!els.measureHint) return;
   els.measureHint.textContent = ready
-    ? "Enter reference width, then measure objects"
-    : "Load an image or sample to enable measurement";
+    ? "La première exécution détecte les objets. Choisissez la référence, puis relancez la mesure."
+    : "Chargez une image ou un exemple pour activer la mesure.";
 }
 
 function updateCalibrationSummary() {
@@ -93,13 +94,52 @@ function updateCalibrationSummary() {
   const height = Number(els.referenceHeight?.value);
   const hasWidth = Number.isFinite(width) && width > 0;
   const hasHeight = Number.isFinite(height) && height > 0;
+  const selected = els.referenceIndex?.value === "" ? null : state.detectedObjects[Number(els.referenceIndex.value)];
   if (!hasWidth) {
-    els.calibrationSummary.textContent = "Reference width required · height optional";
+    els.calibrationSummary.textContent = "Saisissez la largeur réelle et choisissez une boîte détectée.";
   } else if (!hasHeight) {
-    els.calibrationSummary.textContent = "Scale uses width only · add height for a rectangular reference";
+    els.calibrationSummary.textContent = "Largeur saisie · ajoutez la hauteur pour une référence rectangulaire.";
   } else {
-    els.calibrationSummary.textContent = "Scale uses reference width and height";
+    els.calibrationSummary.textContent = "L'échelle utilise la largeur et la hauteur de référence.";
   }
+  if (selected && hasWidth) {
+    const [pixelWidth, pixelHeight] = selected.size || [];
+    const observed = Math.max(pixelWidth, pixelHeight) / Math.min(pixelWidth, pixelHeight);
+    const expected = hasHeight ? Math.max(width, height) / Math.min(width, height) : 1;
+    const mismatch = hasHeight ? Math.abs(observed / expected - 1) > 0.2 : observed > 1.15;
+    if (mismatch) {
+      els.calibrationSummary.textContent = hasHeight
+        ? `Aspect incompatible · boîte ${observed.toFixed(2)}:1, dimensions ${expected.toFixed(2)}:1 · vérifiez la boîte ou le preset.`
+        : `La boîte choisie a un aspect de ${observed.toFixed(2)}:1 · saisissez sa hauteur ou choisissez une référence carrée.`;
+      els.calibrationSummary.classList.add("invalid");
+      return false;
+    }
+  }
+  els.calibrationSummary.classList.remove("invalid");
+  return true;
+}
+
+function applyReferencePreset(value) {
+  state.preset = value;
+  const presets = {
+    "bank-card": [8.56, 5.398],
+    "coin-1-eur": [2.325, 2.325],
+    "coin-2-eur": [2.575, 2.575],
+    "coin-50-cent": [2.425, 2.425],
+    "aruco-5": [5, 5],
+  };
+  const dimensions = presets[value];
+  const locked = Boolean(dimensions);
+  els.referenceWidth.readOnly = locked;
+  els.referenceHeight.readOnly = locked;
+  els.referenceWidth.value = dimensions ? String(dimensions[0]) : "";
+  els.referenceHeight.value = dimensions ? String(dimensions[1]) : "";
+  if (els.referenceGuidance) {
+    els.referenceGuidance.textContent = value === "custom"
+      ? "Mesurez la référence à la règle et saisissez ses dimensions réelles en cm."
+      : "Utilisez ce preset uniquement pour la référence correspondante, placée dans le même plan que les objets.";
+  }
+  updateGroundTruthState();
 }
 
 function clearRunState() {
@@ -120,11 +160,11 @@ function clearRunState() {
   if (els.scaleReadout) els.scaleReadout.textContent = "— px/cm";
   if (els.scaleValue) els.scaleValue.textContent = "—";
   if (els.objectCount) els.objectCount.textContent = "—";
-  if (els.canvasState) els.canvasState.textContent = "No run";
-  updateRunState("Awaiting run");
+  if (els.canvasState) els.canvasState.textContent = "Pas d'analyse";
+  updateRunState("En attente d'analyse");
   if (els.referenceIndex) {
     els.referenceIndex.disabled = true;
-    els.referenceIndex.innerHTML = '<option value="">Leftmost detected box</option>';
+    els.referenceIndex.innerHTML = '<option value="">Choose reference box</option>';
   }
   if (els.downloadImageBtn) els.downloadImageBtn.disabled = true;
   if (els.exportJsonBtn) els.exportJsonBtn.disabled = true;
@@ -143,20 +183,20 @@ function setImageReady(ready) {
   els.measureBtn.disabled = !ready;
   updateMeasureHint(ready);
   updateGroundTruthState();
-  if (ready) setSourceStatus(state.sourceType === "camera" ? "Frame ready" : "Image ready", true);
+  if (ready) setSourceStatus(state.sourceType === "camera" ? "Image capturée" : "Image chargée", true);
 }
 
 function updateGroundTruthState() {
   if (!els.referenceWidth) return;
   const hasGroundTruth = Number.isFinite(Number(els.referenceWidth.value)) && Number(els.referenceWidth.value) > 0;
   if (els.groundTruthState) {
-    els.groundTruthState.textContent = hasGroundTruth ? "Ground truth supplied" : "Ground truth required for scale";
+    els.groundTruthState.textContent = hasGroundTruth ? "Dimensions réelles saisies" : "Dimensions réelles requises pour l'échelle";
     els.groundTruthState.parentElement?.classList.toggle("ready", hasGroundTruth);
   }
   updateCalibrationSummary();
 }
 
-function renderWarnings(warnings = [], fallback = "No run yet.") {
+function renderWarnings(warnings = [], fallback = "Aucune alerte pour le moment.") {
   const messages = [...state.pendingWarnings, ...warnings];
   if (els.warningList) {
     els.warningList.innerHTML = "";
@@ -175,7 +215,7 @@ function renderWarnings(warnings = [], fallback = "No run yet.") {
     }
   }
   if (els.confidenceState) {
-    els.confidenceState.textContent = messages.length ? "Review required" : "No warnings";
+    els.confidenceState.textContent = messages.length ? "À vérifier" : "Aucune alerte";
     els.confidenceState.classList.toggle("ready", !messages.length);
   }
 }
@@ -201,7 +241,7 @@ function cacheElements() {
     "measureBtn", "canvasViewport", "canvasEmpty", "canvasContent", "previewImage", "overlay",
     "zoomOut", "zoomIn", "zoomReset", "zoomReadout", "warningList", "measurementsBody",
     "downloadImageBtn", "exportJsonBtn", "exportCsvBtn", "scaleReadout", "scaleValue", "objectCount",
-    "loadSampleBtn", "themeToggle", "resetBtn", "toast", "groundTruthState", "calibrationSummary", "measureHint", "confidenceState", "stageReadout", "canvasState", "runState"
+    "loadSampleBtn", "themeToggle", "resetBtn", "toast", "groundTruthState", "calibrationSummary", "referenceGuidance", "referencePreset", "measureHint", "confidenceState", "stageReadout", "canvasState", "runState"
   ].forEach((id) => { els[id] = document.getElementById(id); });
 }
 
@@ -220,12 +260,12 @@ function activateSource(source) {
 async function loadSamples() {
   try {
     const response = await fetch("/api/samples");
-    if (!response.ok) throw new Error(`Sample list request failed (${response.status}).`);
+    if (!response.ok) throw new Error(`Le chargement de la liste d'exemples a échoué (${response.status}).`);
     const data = await response.json();
     els.sampleSelect.innerHTML = '<option value="">Choose sample image</option>' + data.samples
       .map((item) => `<option value="${item.name}">${item.name}</option>`).join("");
   } catch (error) {
-    reportUiError("Could not load the sample list.", error);
+    reportUiError("Impossible de charger la liste des exemples.", error);
   }
 }
 
@@ -235,12 +275,12 @@ function clearImage() {
   state.lastFileSignature = null;
   state.pendingWarnings = [];
   clearRunState();
-  renderWarnings([], "No run yet. Warnings and low-confidence detections will appear here.");
+  renderWarnings([], "Aucune exécution. Les alertes de détection apparaîtront ici.");
   setImageReady(false);
-  setSourceStatus("Awaiting image");
-  els.canvasEmpty?.querySelector("h2") && (els.canvasEmpty.querySelector("h2").textContent = "Load an image to begin");
-  els.canvasEmpty?.querySelector("p") && (els.canvasEmpty.querySelector("p").textContent = "Choose a file, a bundled sample, or capture a frame.");
-  updateRunState("Awaiting input");
+  setSourceStatus("En attente d'une image");
+  els.canvasEmpty?.querySelector("h2") && (els.canvasEmpty.querySelector("h2").textContent = "Chargez une image pour commencer");
+  els.canvasEmpty?.querySelector("p") && (els.canvasEmpty.querySelector("p").textContent = "Choisissez un fichier, un exemple ou capturez une image.");
+  updateRunState("En attente d'une entrée");
   updateGroundTruthState();
   updatePipeline();
 }
@@ -258,18 +298,18 @@ function resetAll() {
   els.referenceWidthError.textContent = "";
   els.referenceWidth.classList.remove("invalid");
   updateGroundTruthState();
-  toast("Workbench cleared.");
+  toast("L'interface a été réinitialisée.");
 }
 
 function chooseFile(file) {
   if (!file) return;
   if (!file.type.startsWith("image/")) {
-    toast("Choose a readable image file.");
+    toast("Choisissez un fichier image lisible.");
     return;
   }
   const signature = `${file.name}:${file.size}:${file.lastModified}`;
   state.pendingWarnings = signature === state.lastFileSignature
-    ? ["Duplicate file selected. Confirm that this is the intended image before re-running the pipeline."]
+    ? ["Ce fichier a déjà été sélectionné. Vérifiez qu'il s'agit bien de l'image voulue avant de relancer l'analyse."]
     : [];
   state.lastFileSignature = signature;
   state.blob = file;
@@ -278,10 +318,10 @@ function chooseFile(file) {
   setImageReady(true);
   els.sampleSelect.value = "";
   els.canvasEmpty.classList.remove("hidden");
-  els.canvasEmpty.querySelector("h2").textContent = "Image ready";
-  els.canvasEmpty.querySelector("p").textContent = `${file.name} — add reference width, then measure objects.`;
-  updateRunState("Image loaded");
-  renderWarnings([], state.pendingWarnings.length ? "Duplicate file selected. No new run yet." : "No run yet. Warnings and low-confidence detections will appear here.");
+  els.canvasEmpty.querySelector("h2").textContent = "Image chargée";
+  els.canvasEmpty.querySelector("p").textContent = `${file.name} — saisissez la largeur de référence, puis lancez la mesure.`;
+  updateRunState("Image chargée");
+  renderWarnings([], state.pendingWarnings.length ? "Fichier dupliqué. Vérifiez l'image avant de relancer." : "Aucune exécution. Les alertes de détection apparaîtront ici.");
 }
 
 async function chooseSample(name) {
@@ -292,21 +332,21 @@ async function chooseSample(name) {
   clearRunState();
   setImageReady(true);
   els.canvasEmpty.classList.remove("hidden");
-  els.canvasEmpty.querySelector("h2").textContent = "Sample loaded";
-  els.canvasEmpty.querySelector("p").textContent = `${name} — add reference width, then measure objects.`;
-  updateRunState("Sample loaded");
-  renderWarnings([], "No run yet. Warnings and low-confidence detections will appear here.");
+  els.canvasEmpty.querySelector("h2").textContent = "Exemple chargé";
+  els.canvasEmpty.querySelector("p").textContent = `${name} — saisissez la largeur de référence, puis lancez la mesure.`;
+  updateRunState("Exemple chargé");
+  renderWarnings([], "Aucune exécution. Les alertes de détection apparaîtront ici.");
 }
 
 async function startCamera() {
   if (!window.isSecureContext && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
-    const message = "Camera access requires HTTPS or localhost. Use file or phone input on this page.";
+    const message = "L'accès caméra nécessite HTTPS ou localhost. Utilisez l'import de fichier ou de téléphone.";
     els.cameraStatus.textContent = message;
     reportUiError(message);
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    const message = "Camera access is unavailable in this browser. Use file or phone input.";
+    const message = "L'accès caméra est indisponible dans ce navigateur. Utilisez l'import de fichier ou de téléphone.";
     els.cameraStatus.textContent = message;
     reportUiError(message);
     return;
@@ -320,21 +360,21 @@ async function startCamera() {
       state.cameraStream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
     } catch (error) {
       if (!selectedDevice || error.name !== "OverconstrainedError") throw error;
-      els.cameraStatus.textContent = "Selected camera is unavailable. Trying the default camera.";
+      els.cameraStatus.textContent = "La caméra choisie est indisponible. Essai de la caméra par défaut.";
       state.cameraStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
     }
     els.cameraPreview.srcObject = state.cameraStream;
     await els.cameraPreview.play();
     els.captureBtn.disabled = false;
-    els.cameraStatus.textContent = "Camera live. Position the reference and targets together.";
+    els.cameraStatus.textContent = "Caméra active. Placez la référence et les objets dans le même plan.";
     await enumerateCameras();
   } catch (error) {
     els.captureBtn.disabled = true;
     const reason = error.name === "NotAllowedError"
-      ? "Camera permission was denied. Allow camera access or use file input."
+      ? "L'accès caméra a été refusé. Autorisez la caméra ou importez un fichier."
       : error.name === "NotFoundError"
-        ? "No camera was found. Use file or phone input."
-        : `Camera could not start (${error.name || "unknown error"}). Use file or phone input.`;
+        ? "Aucune caméra détectée. Utilisez l'import de fichier ou de téléphone."
+        : `Impossible de démarrer la caméra (${error.name || "erreur inconnue"}). Utilisez l'import de fichier ou de téléphone.`;
     els.cameraStatus.textContent = reason;
     reportUiError(reason, error);
   }
@@ -354,17 +394,17 @@ async function enumerateCameras() {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
     const cameras = devices.filter((device) => device.kind === "videoinput");
-    els.cameraSelect.innerHTML = cameras.map((camera, index) => `<option value="${camera.deviceId}">${camera.label || `Camera ${index + 1}`}</option>`).join("");
+    els.cameraSelect.innerHTML = cameras.map((camera, index) => `<option value="${camera.deviceId}">${camera.label || `Caméra ${index + 1}`}</option>`).join("");
   } catch (error) {
-    els.cameraStatus.textContent = "Camera list unavailable. The default camera can still be tried.";
-    console.warn("Camera enumeration failed.", error);
+    els.cameraStatus.textContent = "Liste des caméras indisponible. Vous pouvez essayer la caméra par défaut.";
+    console.warn("Impossible de lister les caméras.", error);
   }
 }
 
 function captureFrame() {
   const video = els.cameraPreview;
   if (!video.videoWidth) {
-    toast("Wait for the camera preview to start.");
+    toast("Attendez le démarrage de l'aperçu caméra.");
     return;
   }
   const canvas = document.createElement("canvas");
@@ -373,7 +413,7 @@ function captureFrame() {
   canvas.getContext("2d").drawImage(video, 0, 0);
   canvas.toBlob((blob) => {
     if (!blob) {
-      reportUiError("The camera frame could not be captured.");
+      reportUiError("Impossible de capturer l'image de la caméra.");
       return;
     }
     state.blob = new File([blob], "camera-capture.jpg", { type: "image/jpeg" });
@@ -382,11 +422,11 @@ function captureFrame() {
     clearRunState();
     setImageReady(true);
     els.canvasEmpty.classList.remove("hidden");
-    els.canvasEmpty.querySelector("h2").textContent = "Frame ready";
-    els.canvasEmpty.querySelector("p").textContent = "Add reference width, then measure objects.";
-    updateRunState("Frame ready");
-    renderWarnings([], "Frame captured. No run yet.");
-    toast("Frame captured. Add ground truth, then measure objects.");
+    els.canvasEmpty.querySelector("h2").textContent = "Image capturée";
+    els.canvasEmpty.querySelector("p").textContent = "Saisissez la largeur de référence, puis lancez la mesure.";
+    updateRunState("Image capturée");
+    renderWarnings([], "Image capturée. Aucune exécution.");
+    toast("Image capturée. Saisissez les dimensions réelles, puis lancez la mesure.");
   }, "image/jpeg", 0.92);
 }
 
@@ -396,15 +436,24 @@ function validateCalibration() {
   els.referenceWidth.classList.remove("invalid");
   updateGroundTruthState();
   if (!Number.isFinite(width) || width <= 0) {
-    els.referenceWidthError.textContent = "Enter a positive finite value.";
+    els.referenceWidthError.textContent = "Saisissez la largeur réelle de référence en cm.";
     els.referenceWidth.classList.add("invalid");
+    return false;
+  }
+  if (els.referenceHeight.value !== "" && (!Number.isFinite(Number(els.referenceHeight.value)) || Number(els.referenceHeight.value) <= 0)) {
+    els.referenceHeight.classList.add("invalid");
+    toast("La hauteur réelle doit être supérieure à 0 cm.");
+    return false;
+  }
+  if (els.referenceIndex.value !== "" && updateCalibrationSummary() === false) {
+    toast("Vérifiez la boîte de référence et ses dimensions réelles avant la mesure.");
     return false;
   }
   for (const id of ["referenceHeight", "minSize", "minArea"]) {
     const input = document.getElementById(id);
     if (input.value !== "" && (!Number.isFinite(Number(input.value)) || (id !== "minArea" ? Number(input.value) <= 0 : Number(input.value) < 0))) {
       input.classList.add("invalid");
-      toast(`Check ${input.previousElementSibling?.textContent || "calibration"}.`);
+      toast(`Vérifiez le champ ${input.previousElementSibling?.textContent || "de calibration"}.`);
       return false;
     }
     input.classList.remove("invalid");
@@ -414,7 +463,7 @@ function validateCalibration() {
 
 async function runMeasurement() {
   if (!state.blob && !state.sample) {
-    toast("Load an image before measuring.");
+    toast("Chargez une image avant de lancer la mesure.");
     return;
   }
   if (!validateCalibration()) return;
@@ -429,19 +478,24 @@ async function runMeasurement() {
   if (state.blob) form.set("image", state.blob);
 
   els.measureBtn.disabled = true;
-  els.measureBtn.textContent = "Measuring…";
-  updateRunState("Running");
-  if (els.canvasState) els.canvasState.textContent = "Running";
+  els.measureBtn.textContent = "Mesure en cours…";
+  updateRunState("En cours");
+  if (els.canvasState) els.canvasState.textContent = "En cours";
   try {
     const response = await fetch("/api/measure", { method: "POST", body: form });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || `Measurement failed (${response.status}).`);
+    if (!response.ok) throw new Error(data.error || `La mesure a échoué (${response.status}).`);
     renderResult(data);
   } catch (error) {
-    renderWarnings([error.message], "Pipeline failed.");
-    if (els.canvasState) els.canvasState.textContent = "Run failed";
-    updateRunState("Run failed");
-    reportUiError("Measurement failed.", error);
+    const message = error instanceof TypeError
+      ? "Impossible de joindre le serveur local."
+      : error instanceof SyntaxError
+        ? "La réponse du serveur est illisible."
+        : error.message;
+    renderWarnings([message], "L'exécution a échoué.");
+    if (els.canvasState) els.canvasState.textContent = "Échec";
+    updateRunState("Échec");
+    reportUiError("Échec de la mesure.", error);
   } finally {
     els.measureBtn.disabled = false;
     els.measureBtn.textContent = "Measure objects";
@@ -462,21 +516,51 @@ function renderResult(data) {
   els.scaleReadout.textContent = data.pixels_per_cm == null ? "— px/cm" : `${data.pixels_per_cm.toFixed(2)} px/cm`;
   if (els.scaleValue) els.scaleValue.textContent = data.pixels_per_cm == null ? "—" : data.pixels_per_cm.toFixed(2);
   els.objectCount.textContent = String(data.detected_count ?? state.objects.length);
-  if (els.downloadImageBtn) els.downloadImageBtn.disabled = !data.previews?.annotated;
-  if (els.exportJsonBtn) els.exportJsonBtn.disabled = false;
-  if (els.exportCsvBtn) els.exportCsvBtn.disabled = false;
-  renderWarnings(data.warnings || [], data.objects.length ? "No warnings." : "No objects were measured.");
-  if (els.canvasState) els.canvasState.textContent = data.objects.length ? "Run complete" : "No target objects";
-  updateRunState(data.objects.length ? "Run complete" : "No target objects");
-  updatePipeline(null, true);
+  const referenceRequired = Boolean(data.reference_required);
+  if (els.downloadImageBtn) els.downloadImageBtn.disabled = referenceRequired || !data.previews?.annotated;
+  if (els.exportJsonBtn) els.exportJsonBtn.disabled = referenceRequired;
+  if (els.exportCsvBtn) els.exportCsvBtn.disabled = referenceRequired;
+  renderWarnings(
+    data.warnings || [],
+    data.objects.length ? "Aucune alerte." : "Aucune mesure calculée."
+  );
 
   els.referenceIndex.disabled = state.detectedObjects.length === 0;
-  els.referenceIndex.innerHTML = '<option value="">Leftmost detected object</option>' + state.detectedObjects
-    .map((_, index) => `<option value="${index}">Object ${index + 1}</option>`).join("");
+  const rankedCandidates = new Map((data.reference_candidates || []).map((candidate, rank) => [candidate.index, { ...candidate, rank }]));
+  const candidateOrder = state.detectedObjects.map((candidate, index) => ({ candidate, index }));
+  candidateOrder.sort((a, b) => (rankedCandidates.get(b.index)?.score ?? -1) - (rankedCandidates.get(a.index)?.score ?? -1));
+  els.referenceIndex.innerHTML = '<option value="">Choose reference box</option>' + candidateOrder
+    .map(({ candidate, index }) => {
+      const [width, height] = candidate.size || [];
+      const dimensions = Number.isFinite(Number(width)) && Number.isFinite(Number(height))
+        ? ` · ${Number(width).toFixed(1)} × ${Number(height).toFixed(1)} px`
+        : "";
+      const recommendation = rankedCandidates.get(index);
+      const fit = recommendation
+        ? recommendation.eligible ? " · aspect proche" : " · aspect à vérifier"
+        : "";
+      return `<option value="${index}"${Number(data.reference_index) === index ? " selected" : ""}>Object ${index + 1}${dimensions}${fit}</option>`;
+    }).join("");
+  updateGroundTruthState();
 
+  if (referenceRequired) {
+    if (els.canvasState) els.canvasState.textContent = "Référence à choisir";
+    updateRunState("Choisir la référence");
+    updatePipeline("detect", false);
+    state.stage = "annotated";
+    selectStage("annotated");
+    updatePipeline("detect", false);
+    renderTable();
+    toast("Choisissez la boîte de référence, puis relancez la mesure.");
+    return;
+  }
+
+  if (els.canvasState) els.canvasState.textContent = data.objects.length ? "Terminé" : "Aucun objet cible";
+  updateRunState(data.objects.length ? "Terminé" : "Aucun objet cible");
+  updatePipeline(null, true);
   renderTable();
   selectStage(state.stage);
-  toast(data.objects.length ? `${data.objects.length} object${data.objects.length === 1 ? "" : "s"} measured.` : "Measurement completed with no targets.");
+  toast(data.objects.length ? `${data.objects.length} objet(s) mesuré(s).` : "Analyse terminée sans objet cible.");
 }
 
 function renderTable() {
@@ -548,12 +632,12 @@ function applySelection() {
 async function selectStage(stage) {
   state.stage = stage;
   const stageLabels = {
-    annotated: "Stage 04 / measured overlay",
-    edges: "Stage 01 / edge map",
-    original: "Source / original image",
+    annotated: state.result?.reference_required ? "Étape 02 / boîtes candidates" : "Étape 04 / mesures annotées",
+    edges: "Étape 01 / carte de contours",
+    original: "Source / image originale",
   };
   if (els.stageReadout) els.stageReadout.textContent = stageLabels[stage] || stage;
-  if (els.canvasState) els.canvasState.textContent = state.sessionId ? stageLabels[stage] : "No run";
+  if (els.canvasState) els.canvasState.textContent = state.sessionId ? stageLabels[stage] : "Pas d'analyse";
   updatePipeline(stage === "annotated" ? "measure" : stage === "edges" ? "preprocess" : null);
   document.querySelectorAll(".segmented button").forEach((button) => {
     const active = button.dataset.stage === stage;
@@ -563,7 +647,7 @@ async function selectStage(stage) {
   if (!state.sessionId) return;
 
   els.overlay?.replaceChildren();
-  els.previewImage.onerror = () => toast("Preview could not be loaded.");
+  els.previewImage.onerror = () => toast("Impossible de charger cet aperçu.");
   els.previewImage.src = `/api/preview/${state.sessionId}/${stage}`;
   els.previewImage.onload = () => {
     const naturalWidth = els.previewImage.naturalWidth;
@@ -727,7 +811,7 @@ function setupInteractions() {
 
   const exportSession = (kind, label) => {
     if (!state.sessionId) {
-      toast(`Run the pipeline before exporting ${label}.`);
+      toast(`Lancez l'analyse avant d'exporter ${label}.`);
       return;
     }
     window.location.assign(`/api/export/${kind}/${state.sessionId}`);
@@ -744,18 +828,20 @@ function boot() {
   applyTheme();
   els.referenceWidth?.addEventListener("input", updateGroundTruthState);
   els.referenceHeight?.addEventListener("input", updateGroundTruthState);
+  els.referenceIndex?.addEventListener("change", updateGroundTruthState);
+  els.referencePreset?.addEventListener("change", () => applyReferencePreset(els.referencePreset.value));
   updateGroundTruthState();
-  renderWarnings([], "No run yet. Warnings and low-confidence detections will appear here.");
+  renderWarnings([], "Aucune exécution. Les alertes de détection apparaîtront ici.");
   setupInteractions();
   loadSamples();
   enumerateCameras();
 }
 
 window.addEventListener("error", (event) => {
-  if (event.error) reportUiError("The interface encountered an unexpected error.", event.error);
+  if (event.error) reportUiError("Une erreur inattendue est survenue dans l'interface.", event.error);
 });
 window.addEventListener("unhandledrejection", (event) => {
-  reportUiError("An interface request failed.", event.reason instanceof Error ? event.reason : new Error(String(event.reason)));
+  reportUiError("Une requête de l'interface a échoué.", event.reason instanceof Error ? event.reason : new Error(String(event.reason)));
 });
 
 if (document.readyState === "loading") {

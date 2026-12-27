@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
+import app as app_module
+import measure as measure_module
 from app import app, _decode_image_bytes, _SESSIONS
 
 
@@ -61,6 +63,7 @@ def test_measure_sample_success(client):
         "reference_width_cm": "2.426",
         "min_size_cm": "0.5",
         "min_area": "100",
+        "reference_index": "0",
     })
 
     assert response.status_code == 200
@@ -72,6 +75,70 @@ def test_measure_sample_success(client):
     assert data["pipeline"] == ["preprocess", "detect_objects", "compute_scale", "measure"]
     assert data["objects"][0]["length_cm"] >= data["objects"][0]["width_cm"]
     assert data["previews"]["annotated"]
+    assert data["reference_candidates"]
+    assert data["reference_candidates"][0]["eligible"]
+
+
+def test_workbench_calls_pipeline_stages_in_order(client, monkeypatch):
+    calls = []
+    original_preprocess = app_module.preprocess
+    original_detect_base = app_module.detect_objects
+    original_detect = app_module.detect_objects_diagnostics
+    original_compute_scale = app_module.compute_scale
+    original_measure = measure_module.measure
+
+    def preprocess_stage(*args, **kwargs):
+        calls.append("preprocess")
+        return original_preprocess(*args, **kwargs)
+
+    def detect_base_stage(*args, **kwargs):
+        calls.append("detect_objects")
+        return original_detect_base(*args, **kwargs)
+
+    def diagnostics_stage(*args, **kwargs):
+        calls.append("detection_diagnostics")
+        return original_detect(*args, **kwargs)
+
+    def scale_stage(*args, **kwargs):
+        calls.append("compute_scale")
+        return original_compute_scale(*args, **kwargs)
+
+    def measure_stage(*args, **kwargs):
+        calls.append("measure")
+        return original_measure(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "preprocess", preprocess_stage)
+    monkeypatch.setattr(app_module, "detect_objects", detect_base_stage)
+    monkeypatch.setattr(app_module, "detect_objects_diagnostics", diagnostics_stage)
+    monkeypatch.setattr(app_module, "compute_scale", scale_stage)
+    monkeypatch.setattr(measure_module, "measure", measure_stage)
+
+    response = client.post("/api/measure", data={
+        "sample": "objects.jpg",
+        "reference_width_cm": "2.426",
+        "reference_index": "0",
+    })
+
+    assert response.status_code == 200
+    assert calls[:4] == ["preprocess", "detect_objects", "detection_diagnostics", "compute_scale"]
+    assert calls.count("measure") == response.get_json()["detected_count"]
+
+
+def test_measure_requires_explicit_reference_before_scale(client):
+    response = client.post("/api/measure", data={
+        "sample": "objects.jpg",
+        "reference_width_cm": "2.426",
+    })
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["reference_required"] is True
+    assert data["pixels_per_cm"] is None
+    assert data["previews"]["annotated"]
+    assert data["detected_objects"]
+    assert data["reference_candidates"]
+    assert all("eligible" in candidate for candidate in data["reference_candidates"])
+    assert any("Sélectionnez explicitement" in warning for warning in data["warnings"])
 
 
 def test_measure_rejects_missing_image(client):
@@ -80,7 +147,7 @@ def test_measure_rejects_missing_image(client):
     })
 
     assert response.status_code == 400
-    assert "Choose an image" in response.get_json()["error"]
+    assert "Choisissez une image" in response.get_json()["error"]
 
 
 @pytest.mark.parametrize("value", ["0", "-2", "nan", "inf", ""])
@@ -91,7 +158,21 @@ def test_measure_rejects_invalid_reference_width(client, value):
     })
 
     assert response.status_code == 400
-    assert "reference_width_cm" in response.get_json()["error"]
+    assert "largeur réelle de référence" in response.get_json()["error"]
+
+
+def test_measure_rejects_reference_aspect_mismatch_in_french(client):
+    response = client.post("/api/measure", data={
+        "sample": "objects.jpg",
+        "reference_width_cm": "2",
+        "reference_height_cm": "0.1",
+        "reference_index": "0",
+    })
+
+    assert response.status_code == 400
+    message = response.get_json()["error"]
+    assert "aspect" in message
+    assert "20.00" in message
 
 
 def test_measure_rejects_invalid_reference_index(client):
@@ -102,7 +183,7 @@ def test_measure_rejects_invalid_reference_index(client):
     })
 
     assert response.status_code == 400
-    assert "reference_index" in response.get_json()["error"]
+    assert "indice de référence" in response.get_json()["error"]
 
 
 def test_uniform_image_returns_empty_detection(client):
@@ -143,13 +224,14 @@ def test_corrupt_upload_is_rejected(client):
     }, content_type="multipart/form-data")
 
     assert response.status_code == 400
-    assert "readable image" in response.get_json()["error"]
+    assert "image lisible" in response.get_json()["error"]
 
 
 def test_image_and_csv_exports(client):
     response = client.post("/api/measure", data={
         "sample": "objects.jpg",
         "reference_width_cm": "2.426",
+        "reference_index": "0",
     })
     assert response.status_code == 200
     session_id = response.get_json()["session_id"]
@@ -166,8 +248,13 @@ def test_image_and_csv_exports(client):
     json_response = client.get(f"/api/export/json/{session_id}")
     assert json_response.status_code == 200
     assert json_response.mimetype == "application/json"
-    assert json_response.get_json()["pixels_per_cm"] > 0
-    assert json_response.get_json()["objects"]
+    payload = json_response.get_json()
+    assert set(payload) == {
+        "pixels_per_cm", "reference_index", "scale_details",
+        "detection_diagnostics", "objects", "warnings",
+    }
+    assert payload["pixels_per_cm"] > 0
+    assert payload["objects"]
 
 
 def test_empty_detection_csv_header_only(client):

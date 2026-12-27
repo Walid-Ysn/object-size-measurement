@@ -12,6 +12,7 @@ from measure import (
     measure,
     measure_object,
     measure_objects,
+    rectangle_angle_deg,
     pixels_to_cm,
     pixels_to_mm,
     save_results_csv,
@@ -115,12 +116,29 @@ def test_compatibility_measure_returns_length_and_width_in_centimeters():
     assert measure(rect(0, 0, 120, 200, 90), PPCM) == (5.0, 3.0)
 
 
+def test_measure_objects_accepts_scale_computed_by_compatibility_api():
+    reference = rect(60, 50, 100, 100)
+    target = rect(240, 50, 200, 120)
+    scale = compute_scale(reference, 2.5)
+
+    result = measure_objects(
+        [reference, target],
+        2.5,
+        reference_index=0,
+        calibrated_scale=scale,
+    )
+
+    assert result["pixels_per_cm"] == pytest.approx(scale)
+    with pytest.raises(ValueError, match="échelle transmise"):
+        measure_objects([reference, target], 2.5, reference_index=0, calibrated_scale=scale + 1)
+
+
 def test_pipeline_with_detect_objects():
     # Référence 2,5 x 2,5 cm à gauche, objet 5 x 3 cm à droite (40 px/cm)
     edges = make_edges((20, 50, 100, 100), (200, 50, 200, 120))
 
     rectangles = detect_objects(edges)
-    result = measure_objects(rectangles, reference_width_cm=2.5)
+    result = measure_objects(rectangles, reference_width_cm=2.5, reference_index=0)
 
     assert result["reference_index"] == 0
     reference, objet = result["objects"]
@@ -130,13 +148,27 @@ def test_pipeline_with_detect_objects():
     assert objet["width_cm"] == pytest.approx(3.0, abs=0.1)
 
 
+def test_measure_objects_blocks_implicit_reference_selection():
+    rectangles = [rect(60, 50, 100, 100), rect(300, 50, 80, 80)]
+
+    with pytest.raises(ValueError, match="Choisissez explicitement"):
+        measure_objects(rectangles, reference_width_cm=2.5)
+
+    legacy = measure_objects(
+        rectangles,
+        reference_width_cm=2.5,
+        allow_legacy_leftmost=True,
+    )
+    assert legacy["reference_index"] == 0
+
+
 def test_tilted_object_is_measured():
     edges = np.zeros((400, 600), dtype=np.uint8)
     cv2.rectangle(edges, (20, 50), (120, 150), 255, 2)  # référence 2,5 cm
     box = cv2.boxPoints(((400, 220), (160, 80), 30)).astype(np.int32)  # 4 x 2 cm incliné
     cv2.polylines(edges, [box], True, 255, 2)
 
-    result = measure_objects(detect_objects(edges), reference_width_cm=2.5)
+    result = measure_objects(detect_objects(edges), reference_width_cm=2.5, reference_index=0)
 
     objet = result["objects"][1]
     assert objet["length_cm"] == pytest.approx(4.0, abs=0.15)
@@ -150,7 +182,7 @@ def test_round_object_has_diameter():
     cv2.rectangle(edges, (20, 50), (120, 150), 255, 2)  # référence 2,5 cm
     cv2.circle(edges, (300, 150), 60, 255, 2)            # disque de 3 cm de diamètre
 
-    result = measure_objects(detect_objects(edges), reference_width_cm=2.5)
+    result = measure_objects(detect_objects(edges), reference_width_cm=2.5, reference_index=0)
 
     disque = result["objects"][1]
     assert disque["is_round"]
@@ -175,24 +207,39 @@ def test_error_margin_in_cm():
 
 
 def test_warning_when_only_reference():
-    result = measure_objects([rect(60, 50, 100, 100)], reference_width_cm=2.5)
+    result = measure_objects([rect(60, 50, 100, 100)], reference_width_cm=2.5, reference_index=0)
 
     assert len(result["objects"]) == 1
     assert any("aucun objet" in w for w in result["warnings"])
 
 
-def test_warning_when_reference_is_not_square():
+def test_rectangular_reference_requires_height():
     rectangles = [rect(60, 50, 200, 100), rect(300, 50, 80, 80)]
 
-    result = measure_objects(rectangles, reference_width_cm=8.56)
+    with pytest.raises(ValueError, match="hauteur réelle en cm"):
+        measure_objects(rectangles, reference_width_cm=8.56, reference_index=0)
 
-    assert any("reference_height_cm" in w for w in result["warnings"])
+
+def test_rectangular_reference_reports_axis_anisotropy():
+    result = measure_objects(
+        [rect(60, 50, 200, 126.12), rect(300, 50, 80, 80)],
+        reference_width_cm=8.56,
+        reference_height_cm=5.398,
+        reference_index=0,
+    )
+
+    assert result["scale_details"]["anisotropy_ratio"] == pytest.approx(1.0, abs=0.002)
+    assert result["warnings"] == []
+
+
+def test_rectangle_angle_is_stable_when_opencv_swaps_sides():
+    assert rectangle_angle_deg(rect(0, 0, 40, 80, -30)) == pytest.approx(60.0)
 
 
 def test_warning_for_tiny_object():
     rectangles = [rect(60, 50, 100, 100), rect(300, 50, 6, 6)]
 
-    result = measure_objects(rectangles, reference_width_cm=2.5)
+    result = measure_objects(rectangles, reference_width_cm=2.5, reference_index=0)
 
     assert any("peu fiable" in w for w in result["warnings"])
 
@@ -200,7 +247,7 @@ def test_warning_for_tiny_object():
 def test_no_warning_in_normal_case():
     edges = make_edges((20, 50, 100, 100), (200, 50, 200, 120))
 
-    result = measure_objects(detect_objects(edges), reference_width_cm=2.5)
+    result = measure_objects(detect_objects(edges), reference_width_cm=2.5, reference_index=0)
 
     assert result["warnings"] == []
 
@@ -209,7 +256,7 @@ def test_negative_size_is_rejected():
     with pytest.raises(ValueError):
         measure_object(rect(0, 0, -10, 20), PPCM)
     with pytest.raises(ValueError):
-        measure_objects([rect(0, 0, 100, 100)], reference_width_cm=-2.5)
+        measure_objects([rect(0, 0, 100, 100)], reference_width_cm=-2.5, reference_index=0)
     with pytest.raises(ValueError):
         measure_object(rect(0, 0, 0, 20), PPCM)
 
@@ -217,7 +264,7 @@ def test_negative_size_is_rejected():
 def test_min_size_removes_noise():
     rectangles = [rect(60, 50, 100, 100), rect(300, 50, 200, 120), rect(450, 50, 80, 6)]
 
-    result = measure_objects(rectangles, reference_width_cm=2.5, min_size_cm=0.5)
+    result = measure_objects(rectangles, reference_width_cm=2.5, min_size_cm=0.5, reference_index=0)
 
     assert len(result["objects"]) == 2
     assert result["objects"][0]["is_reference"]
@@ -228,7 +275,7 @@ def test_min_size_removes_noise():
 def test_min_size_never_removes_reference():
     rectangles = [rect(60, 50, 100, 10), rect(300, 50, 200, 120)]
 
-    result = measure_objects(rectangles, 2.5, 0.25, min_size_cm=0.5)
+    result = measure_objects(rectangles, 2.5, 0.25, min_size_cm=0.5, reference_index=0)
 
     assert result["objects"][result["reference_index"]]["is_reference"]
 
@@ -264,7 +311,7 @@ def test_reference_index_points_into_filtered_result():
 def test_measure_objects_rejects_out_of_range_reference_index(reference_index):
     rectangles = [rect(50, 50, 80, 80), rect(200, 50, 120, 120)]
 
-    with pytest.raises(ValueError, match="reference_index"):
+    with pytest.raises(ValueError, match="indice de référence"):
         measure_objects(rectangles, 2.0, reference_index=reference_index)
 
 
@@ -272,14 +319,14 @@ def test_measure_objects_rejects_out_of_range_reference_index(reference_index):
 def test_measure_objects_rejects_non_integer_reference_index(reference_index):
     rectangles = [rect(50, 50, 80, 80), rect(200, 50, 120, 120)]
 
-    with pytest.raises(TypeError, match="reference_index"):
+    with pytest.raises(TypeError, match="indice de référence"):
         measure_objects(rectangles, 2.0, reference_index=reference_index)
 
 
 def test_min_size_filter_keeps_reference_and_warns_when_no_targets_remain():
     rectangles = [rect(50, 50, 100, 100), rect(200, 50, 20, 20)]
 
-    result = measure_objects(rectangles, 2.5, min_size_cm=1.0)
+    result = measure_objects(rectangles, 2.5, min_size_cm=1.0, reference_index=0)
 
     assert len(result["objects"]) == 1
     assert result["objects"][0]["is_reference"]
@@ -289,7 +336,7 @@ def test_min_size_filter_keeps_reference_and_warns_when_no_targets_remain():
 def test_min_size_filter_uses_unrounded_measurements():
     rectangles = [rect(50, 50, 100, 100), rect(200, 50, 80, 19.9)]
 
-    result = measure_objects(rectangles, 2.5, min_size_cm=0.5)
+    result = measure_objects(rectangles, 2.5, min_size_cm=0.5, reference_index=0)
 
     assert len(result["objects"]) == 1
     assert any("ignoré" in warning for warning in result["warnings"])
@@ -297,14 +344,14 @@ def test_min_size_filter_uses_unrounded_measurements():
 
 def test_invalid_minimum_size_is_rejected():
     with pytest.raises(ValueError, match="fini"):
-        measure_objects([rect(50, 50, 100, 100)], 2.5, min_size_cm=float("inf"))
+        measure_objects([rect(50, 50, 100, 100)], 2.5, min_size_cm=float("inf"), reference_index=0)
 
 
 # --- Outils pour le Membre 4 -----------------------------------------------
 
 def test_csv_and_drawing(tmp_path):
     edges = make_edges((20, 50, 100, 100), (200, 50, 200, 120))
-    result = measure_objects(detect_objects(edges), reference_width_cm=2.5)
+    result = measure_objects(detect_objects(edges), reference_width_cm=2.5, reference_index=0)
 
     path = tmp_path / "mesures.csv"
     save_results_csv(result, str(path))
