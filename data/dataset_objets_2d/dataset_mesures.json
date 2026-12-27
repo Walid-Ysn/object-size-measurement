@@ -1,0 +1,470 @@
+{
+  "dataset_name": "dataset_objets_2d",
+  "project": "Vision Artificielle — Sujet 12: Measuring Object Dimensions in Images",
+  "total_files": 23,
+  "unique_files": 14,
+  "duplicate_files": 9,
+  "notes": "Les dimensions en pixels (width_px, height_px) sont extraites automatiquement des images. Les mesures réelles en centimètres (reference_object et target_objects) sont laissées à null car les images synthétiques ne contiennent pas de vérité terrain (ground truth).",
+  "images": [
+    {
+      "filename": "Gemini_Generated_Image_1faa9dd545cdaec4(1).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_1faa9dd545cdaec4(1).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 486683,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "e322452d2ded5036f727fa26232792d3",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_1faa9dd545cdaec4(2).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_1faa9dd545cdaec4(2).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 553875,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "1e6d61c0e6b32e85e0a2be5c6c51e4a1",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_1faa9dd545cdaec4(3).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_1faa9dd545cdaec4(3).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 709647,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "d2582bbc21265283955760e0c7705f1f",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_1faa9dd545cdaec4.jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_1faa9dd545cdaec4.jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 675819,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "d34343c12cccf296c997a9278ff90401",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_53f550ca13cf0dc6(1).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_53f550ca13cf0dc6(1).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 482456,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "9b80e71bfc9ca5ca5d807328d81ee7e3",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_53f550ca13cf0dc6(2).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_53f550ca13cf0dc6(2).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 784256,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "970a76f99a57671b6415c33a7c5b33a4",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_53f550ca13cf0dc6(3).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_53f550ca13cf0dc6(3).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 577553,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "09e1b97aae378fdc8648af3c89c43b18",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_53f550ca13cf0dc6.jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_53f550ca13cf0dc6.jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 645037,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "1af2fd2535730a37b49b500999de8fdd",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_e416781c9b7ecdae(1).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_e416781c9b7ecdae(1).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 551340,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "29043ec210b4dfe7c9bd9433531ba2a4",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_e416781c9b7ecdae(2).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_e416781c9b7ecdae(2).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 585010,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "dae61e3ebd82b0e2e1aae78a4ce462c2",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_e416781c9b7ecdae(3).jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_e416781c9b7ecdae(3).jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 471605,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "2911864befaa23e21f8f58b2292c8c4e",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "Gemini_Generated_Image_e416781c9b7ecdae.jpeg",
+      "path": "dataset_objets_2d/Gemini_Generated_Image_e416781c9b7ecdae.jpeg",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 587446,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "8ba4230fac7a0685de1a1b6f1213ea60",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_0.png",
+      "path": "dataset_objets_2d/input_file_0.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 55995,
+      "width_px": 800,
+      "height_px": 600,
+      "aspect_ratio": 1.3333,
+      "md5": "a8679e2c2015bd4202fdcf3e6538b704",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_1.png",
+      "path": "dataset_objets_2d/input_file_1.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 34086,
+      "width_px": 1280,
+      "height_px": 774,
+      "aspect_ratio": 1.6537,
+      "md5": "79a9b9f1d5a10dd8403476acb1e7b19a",
+      "is_exact_duplicate": false,
+      "duplicate_of": null,
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_10.png",
+      "path": "dataset_objets_2d/input_file_10.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 709647,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "d2582bbc21265283955760e0c7705f1f",
+      "is_exact_duplicate": true,
+      "duplicate_of": "Gemini_Generated_Image_1faa9dd545cdaec4(3).jpeg",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_2.png",
+      "path": "dataset_objets_2d/input_file_2.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 55995,
+      "width_px": 800,
+      "height_px": 600,
+      "aspect_ratio": 1.3333,
+      "md5": "a8679e2c2015bd4202fdcf3e6538b704",
+      "is_exact_duplicate": true,
+      "duplicate_of": "input_file_0.png",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_3.png",
+      "path": "dataset_objets_2d/input_file_3.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 587446,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "8ba4230fac7a0685de1a1b6f1213ea60",
+      "is_exact_duplicate": true,
+      "duplicate_of": "Gemini_Generated_Image_e416781c9b7ecdae.jpeg",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_4.png",
+      "path": "dataset_objets_2d/input_file_4.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 551340,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "29043ec210b4dfe7c9bd9433531ba2a4",
+      "is_exact_duplicate": true,
+      "duplicate_of": "Gemini_Generated_Image_e416781c9b7ecdae(1).jpeg",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_5.png",
+      "path": "dataset_objets_2d/input_file_5.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 585010,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "dae61e3ebd82b0e2e1aae78a4ce462c2",
+      "is_exact_duplicate": true,
+      "duplicate_of": "Gemini_Generated_Image_e416781c9b7ecdae(2).jpeg",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_6.png",
+      "path": "dataset_objets_2d/input_file_6.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 471605,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "2911864befaa23e21f8f58b2292c8c4e",
+      "is_exact_duplicate": true,
+      "duplicate_of": "Gemini_Generated_Image_e416781c9b7ecdae(3).jpeg",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_7.png",
+      "path": "dataset_objets_2d/input_file_7.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 675819,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "d34343c12cccf296c997a9278ff90401",
+      "is_exact_duplicate": true,
+      "duplicate_of": "Gemini_Generated_Image_1faa9dd545cdaec4.jpeg",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_8.png",
+      "path": "dataset_objets_2d/input_file_8.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 486683,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "e322452d2ded5036f727fa26232792d3",
+      "is_exact_duplicate": true,
+      "duplicate_of": "Gemini_Generated_Image_1faa9dd545cdaec4(1).jpeg",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    },
+    {
+      "filename": "input_file_9.png",
+      "path": "dataset_objets_2d/input_file_9.png",
+      "format": "JPEG",
+      "mode": "RGB",
+      "file_size_bytes": 553875,
+      "width_px": 1152,
+      "height_px": 864,
+      "aspect_ratio": 1.3333,
+      "md5": "1e6d61c0e6b32e85e0a2be5c6c51e4a1",
+      "is_exact_duplicate": true,
+      "duplicate_of": "Gemini_Generated_Image_1faa9dd545cdaec4(2).jpeg",
+      "reference_object": {
+        "type": null,
+        "real_width_cm": null,
+        "real_height_cm": null,
+        "note": "À renseigner manuellement (ex: carte bancaire 8.56 x 5.398 cm, pièce 1 EUR, etc.)"
+      },
+      "target_objects": []
+    }
+  ]
+}

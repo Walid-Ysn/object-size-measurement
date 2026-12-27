@@ -1,0 +1,28 @@
+# Python : caches et fichiers compilés
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Tests et couverture
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Environnements virtuels
+.venv/
+
+# Outils Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Configuration locale des éditeurs
+.vscode/
+.idea/
+
+# Système d'exploitation
+.DS_Store
+Thumbs.db
+desktop.ini

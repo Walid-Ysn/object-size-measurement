@@ -1,0 +1,5 @@
+numpy>=1.23
+opencv-python>=4.8
+pytest>=7.0
+Flask>=3.0,<4
+Pillow>=10.0,<13

@@ -1,0 +1,4 @@
+index,is_reference,length_cm,width_cm,length_mm,width_mm,diameter_cm,error_cm
+0,True,2.3,2.18,23.0,21.8,2.24,0.03
+1,False,2.33,2.3,23.3,23.0,2.31,0.03
+2,False,2.56,2.55,25.6,25.5,2.56,0.03
