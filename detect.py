@@ -195,6 +195,51 @@ def _rectangle_touches_border(rectangle, image_shape, margin=2):
     )
 
 
+def _markers_are_separated_by_a_neck(distance, markers, marker_count, *, max_neck_ratio=0.80):
+    """Vrai si les deux pics principaux sont séparés par un étranglement.
+
+    Un objet unique allongé (gélule, pièce vue de biais) a une crête de distance
+    presque constante : plusieurs maxima alignés n'indiquent pas deux objets.
+    Deux disques qui se touchent ont deux pics nets et une distance au bord qui
+    chute entre eux. Sans cette chute, le watershed ne doit pas couper.
+    """
+    peaks = []
+    for label in range(1, marker_count):
+        ys, xs = np.where(markers == label)
+        if len(xs) == 0:
+            continue
+        peaks.append((float(distance[ys, xs].max()), float(xs.mean()), float(ys.mean())))
+    if len(peaks) < 2:
+        return False
+
+    peaks.sort(key=lambda item: (-item[0], item[1], item[2]))
+    strongest = peaks[0]
+    similar = [
+        item for item in peaks[1:]
+        if item[0] >= strongest[0] * 0.80
+    ]
+    if not similar:
+        return False
+    partner = max(
+        similar,
+        key=lambda item: math.hypot(item[1] - strongest[1], item[2] - strongest[2]),
+    )
+    span = math.hypot(partner[1] - strongest[1], partner[2] - strongest[2])
+    if span < 4.0:
+        return False
+
+    samples = max(2, int(math.ceil(span)) + 1)
+    neck = math.inf
+    for step in range(samples):
+        ratio = step / (samples - 1)
+        x = strongest[1] + (partner[1] - strongest[1]) * ratio
+        y = strongest[2] + (partner[2] - strongest[2]) * ratio
+        value = float(distance[int(round(y)), int(round(x))])
+        neck = min(neck, value)
+    reference_peak = min(strongest[0], partner[0])
+    return neck < reference_peak * float(max_neck_ratio)
+
+
 def _split_touching_contour(contour, image_shape, min_area):
     """Sépare prudemment un contour rempli ayant plusieurs maxima de distance."""
     area = cv2.contourArea(contour)
@@ -230,6 +275,9 @@ def _split_touching_contour(contour, image_shape, min_area):
     markers_mask = np.uint8((distance >= local_maxima - 1e-6) & (distance > maximum * 0.22)) * 255
     marker_count, markers = cv2.connectedComponents(markers_mask)
     if marker_count <= 2:
+        return [contour], 0
+
+    if not _markers_are_separated_by_a_neck(distance, markers, marker_count):
         return [contour], 0
 
     markers += 1
