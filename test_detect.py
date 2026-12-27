@@ -1,6 +1,7 @@
 import cv2
 import numpy as np
 import pytest
+from pathlib import Path
 
 from detect import (
     bbox_iou,
@@ -12,6 +13,7 @@ from detect import (
     select_reference_candidate,
     validate_reference_box,
 )
+from preprocess import preprocess
 
 
 def make_edges(*rectangles, image_size=(300, 400)):
@@ -264,3 +266,18 @@ def test_reference_box_catches_2_55_vs_20_aspect_before_scale():
 
     assert not valid
     assert "2.55 observé contre 20.00 attendu" in reason
+
+
+def test_single_elongated_coin_with_flat_distance_ridge_is_not_split():
+    image = cv2.imread(str(Path(__file__).with_name("images_test") / "objects.jpg"))
+    edges = preprocess(image)
+
+    result = detect_objects_diagnostics(edges, min_area=100, source_image=image)
+
+    assert result["diagnostics"]["split_contours"] == 0
+    assert result["diagnostics"]["accepted_count"] == 6
+    capsule = [
+        rectangle for rectangle in result["rectangles"]
+        if max(rectangle[1]) > 100 and 1.8 <= max(rectangle[1]) / min(rectangle[1]) <= 2.5
+    ]
+    assert len(capsule) == 1
