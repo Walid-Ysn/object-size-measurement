@@ -26,3 +26,5 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+.freebuff/
+.cloud-attachments/
